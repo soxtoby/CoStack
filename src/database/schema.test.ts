@@ -49,6 +49,7 @@ describe('database schema', () => {
       { name: '0013_account_variables.sql' },
       { name: '0014_remove_access_expiry.sql' },
       { name: '0015_account_authorization_failures.sql' },
+      { name: '0016_service_account_resource_links.sql' },
     ])
   })
 

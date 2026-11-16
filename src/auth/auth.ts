@@ -10,6 +10,8 @@ import type { BetterAuthPlugin } from 'better-auth'
 
 const applicationUrl = process.env.APPLICATION_URL ?? 'http://localhost:3000'
 const production = process.env.NODE_ENV === 'production'
+/** The protected resource that Gateway MCP access tokens are issued for. */
+export const mcpResource = `${applicationUrl}/mcp`
 export const ssoConfiguration = new SsoConfiguration(
   databasePool(),
   applicationUrl,
@@ -27,7 +29,7 @@ export const auth = betterAuth({
     jwt(),
     sso(ssoProvisioning(databasePool(), applicationUrl)),
     mcp({
-      resource: `${applicationUrl}/mcp`,
+      resource: mcpResource,
       loginPage: '/login',
       consentPage: '/oauth/consent',
       scopes: ['openid', 'profile', 'email', 'offline_access', 'mcp:use'],

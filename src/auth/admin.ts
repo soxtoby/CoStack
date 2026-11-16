@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { databasePool } from '../database/pool'
 import { grantAccess } from './access'
-import { auth, ssoConfiguration } from './auth'
+import { auth, mcpResource, ssoConfiguration } from './auth'
 import {
   assertAdministratorChange,
   capabilities,
@@ -311,6 +311,13 @@ async function createServiceAccount(body: Record<string, unknown>) {
         name,
         id,
       ],
+    )
+    // Dynamically registered clients are linked to the MCP resource by the
+    // OAuth provider; without this link the token endpoint returns
+    // invalid_target.
+    await client.query(
+      `INSERT INTO "oauthClientResource"(id,"clientId","resourceId","createdAt") VALUES($1,$2,$3,now())`,
+      [crypto.randomUUID(), clientId, mcpResource],
     )
     await client.query(
       'INSERT INTO service_accounts(principal_id,oauth_client_id) VALUES($1,$2)',
