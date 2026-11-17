@@ -3,17 +3,21 @@ import { PGlite } from '@electric-sql/pglite'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
 import { Pool } from 'pg'
 import { migrate } from '../database/migrate'
-import { deleteServiceAccount } from './service-accounts'
+import { closeDatabasePool } from '../database/pool'
+import { createServiceAccount, deleteServiceAccount } from './service-accounts'
 
 const database = await PGlite.create()
 const socket = new PGLiteSocketServer({
   db: database,
   host: '127.0.0.1',
   port: 0,
+  // The Better Auth instance connects through its own pool.
+  maxConnections: 10,
 })
 await socket.start()
 const [, port] = socket.getServerConn().split(':')
 if (!port) throw new Error('PGlite did not bind TCP')
+process.env.DATABASE_URL = `postgres://postgres@127.0.0.1:${port}/postgres`
 const pool = new Pool({
   host: '127.0.0.1',
   port: Number(port),
@@ -32,15 +36,38 @@ beforeAll(async () => {
   )
 })
 afterAll(async () => {
+  await closeDatabasePool()
   await pool.end()
   await Bun.sleep(10)
   await socket.stop()
   await database.close()
 })
 
+describe('createServiceAccount', () => {
+  test('issued credentials obtain an access token for the Gateway MCP', async () => {
+    const { auth, mcpResource } = await import('./auth')
+    await auth.$context
+    const credential = await createServiceAccount(pool, {
+      organizationId: 'org',
+      displayName: 'Automation',
+      groupIds: ['group'],
+      resource: mcpResource,
+    })
+
+    const result = await auth.handler(
+      clientCredentialsRequest(credential, mcpResource),
+    )
+
+    expect(await result.json()).toMatchObject({
+      access_token: expect.any(String),
+      scope: 'mcp:use',
+    })
+  })
+})
+
 describe('deleteServiceAccount', () => {
   test('a suspended Service Account is removed with its OAuth client and tokens', async () => {
-    await createServiceAccount('suspended', { suspended: true })
+    await seedServiceAccount('suspended', { suspended: true })
     await pool.query(
       "INSERT INTO audit_records(id,organization_id,principal_id,principal_display_name,outcome) VALUES('audit','org','suspended','suspended automation','success')",
     )
@@ -66,7 +93,7 @@ describe('deleteServiceAccount', () => {
   })
 
   test('an active Service Account is kept and the deletion is refused', async () => {
-    await createServiceAccount('active', { suspended: false })
+    await seedServiceAccount('active', { suspended: false })
 
     const result = deleteServiceAccount(pool, 'active')
 
@@ -82,7 +109,7 @@ describe('deleteServiceAccount', () => {
   })
 })
 
-async function createServiceAccount(
+async function seedServiceAccount(
   principalId: string,
   options: { suspended: boolean },
 ) {
@@ -113,4 +140,23 @@ async function createServiceAccount(
      VALUES($1,$1,$2,now() + interval '1 hour',now(),'["mcp:use"]')`,
     [`${principalId}-token`, clientId],
   )
+}
+
+function clientCredentialsRequest(
+  credential: { clientId: string; clientSecret: string },
+  resource: string,
+) {
+  const basic = btoa(`${credential.clientId}:${credential.clientSecret}`)
+  return new Request(new URL('/api/auth/oauth2/token', resource), {
+    method: 'POST',
+    headers: {
+      authorization: `Basic ${basic}`,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      grant_type: 'client_credentials',
+      scope: 'mcp:use',
+      resource,
+    }),
+  })
 }

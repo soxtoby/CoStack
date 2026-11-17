@@ -1,4 +1,3 @@
-import { hashPassword } from 'better-auth/crypto'
 import { databasePool } from '../database/pool'
 import { OFFICIAL_REGISTRY } from '../connections/registry'
 import type { Pool } from 'pg'
@@ -109,12 +108,14 @@ export async function resetRecoveryPassword(token: string, password: string) {
   )
   const userId = settings.rows[0]?.recovery_user_id
   if (!userId) throw new Error('Recovery Administrator is not configured')
-  const hashed = await hashPassword(password)
-  await pool.query(
-    `UPDATE account SET password = $1, "updatedAt" = now()
-     WHERE "userId" = $2 AND "providerId" = 'credential'`,
-    [hashed, userId],
+  // Loaded on demand so importing this module doesn't need a database.
+  const context = await (await import('./auth')).auth.$context
+  await context.internalAdapter.updatePassword(
+    userId,
+    await context.password.hash(password),
   )
+  // Recovery implies the old password may be compromised.
+  await context.internalAdapter.deleteUserSessions(userId)
 }
 
 export async function setupHandler(request: Request) {

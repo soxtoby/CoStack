@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto'
 import { databasePool } from '../database/pool'
 import { grantAccess } from './access'
 import { auth, mcpResource, ssoConfiguration } from './auth'
@@ -8,7 +7,10 @@ import {
   loadAuthorization,
   may,
 } from './authorization'
-import { deleteServiceAccount } from './service-accounts'
+import {
+  createServiceAccount as createServiceAccountRecord,
+  deleteServiceAccount,
+} from './service-accounts'
 import { visibleGroups } from './visible-groups'
 import type { Capability } from './authorization'
 
@@ -280,65 +282,20 @@ async function setDisabled(request: Request, body: Record<string, unknown>) {
     [id, Boolean(body.disabled)],
   )
   if (body.disabled)
-    await pool.query('DELETE FROM session WHERE "userId"=$1', [id])
+    await (await auth.$context).internalAdapter.deleteUserSessions(id)
   return Response.json({ ok: true })
 }
 
 async function createServiceAccount(body: Record<string, unknown>) {
-  const name = String(body.name ?? '').trim()
-  if (!name) throw new Error('Service Account name is required')
-  const id = crypto.randomUUID()
-  const clientId = `costack_${crypto.randomUUID().replaceAll('-', '')}`
-  const secret = randomBytes(32).toString('base64url')
-  const storedSecret = createHash('sha256').update(secret).digest('base64url')
-  const pool = databasePool()
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    await client.query(
-      "INSERT INTO principals(id,organization_id,kind,display_name) VALUES($1,$2,'service_account',$3)",
-      [id, await organizationId(), name],
-    )
-    await client.query(
-      `INSERT INTO "oauthClient"(id,"clientId","clientSecret",disabled,"clientCredentialsScopes","redirectUris","grantTypes","createdAt","updatedAt",name,"referenceId") VALUES($1,$2,$3,false,$4,$5,$6,now(),now(),$7,$8)`,
-      [
-        crypto.randomUUID(),
-        clientId,
-        storedSecret,
-        JSON.stringify(['mcp:use']),
-        JSON.stringify([]),
-        JSON.stringify(['client_credentials']),
-        name,
-        id,
-      ],
-    )
-    // Dynamically registered clients are linked to the MCP resource by the
-    // OAuth provider; without this link the token endpoint returns
-    // invalid_target.
-    await client.query(
-      `INSERT INTO "oauthClientResource"(id,"clientId","resourceId","createdAt") VALUES($1,$2,$3,now())`,
-      [crypto.randomUUID(), clientId, mcpResource],
-    )
-    await client.query(
-      'INSERT INTO service_accounts(principal_id,oauth_client_id) VALUES($1,$2)',
-      [id, clientId],
-    )
-    for (const groupId of stringArray(body.groupIds))
-      await client.query(
-        'INSERT INTO group_memberships(group_id,principal_id) VALUES($1,$2)',
-        [groupId, id],
-      )
-    await client.query('COMMIT')
-  } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
-  } finally {
-    client.release()
-  }
-  return Response.json({
-    ok: true,
-    credential: { clientId, clientSecret: secret },
+  const displayName = String(body.name ?? '').trim()
+  if (!displayName) throw new Error('Service Account name is required')
+  const credential = await createServiceAccountRecord(databasePool(), {
+    organizationId: await organizationId(),
+    displayName,
+    groupIds: stringArray(body.groupIds),
+    resource: mcpResource,
   })
+  return Response.json({ ok: true, credential })
 }
 
 async function removeServiceAccount(
