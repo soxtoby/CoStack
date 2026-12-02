@@ -8,6 +8,11 @@ import {
   may,
 } from './authorization'
 import {
+  createGroup as createGroupRecord,
+  deleteGroup as deleteGroupRecord,
+  renameGroup as renameGroupRecord,
+} from './groups'
+import {
   createServiceAccount as createServiceAccountRecord,
   deleteServiceAccount,
 } from './service-accounts'
@@ -45,6 +50,8 @@ export async function adminHandler(request: Request) {
       return await ssoConfiguration.save(request, body, auth)
     await requireCapability(request, 'manage_principals_groups')
     if (action === 'create-group') return createGroup(body)
+    if (action === 'rename-group') return renameGroup(request, body)
+    if (action === 'delete-group') return deleteGroup(body)
     if (action === 'create-access') return createAccess(body)
     if (action === 'revoke-access') return revokeAccess(body)
     if (action === 'delete-access') return deleteAccess(body)
@@ -153,12 +160,38 @@ async function organizationId() {
 }
 
 async function createGroup(body: Record<string, unknown>) {
-  const name = String(body.name ?? '').trim()
-  if (!name) throw new Error('Group name is required')
-  await databasePool().query(
-    'INSERT INTO groups(id,organization_id,display_name) VALUES($1,$2,$3)',
-    [crypto.randomUUID(), await organizationId(), name],
+  await createGroupRecord(
+    databasePool(),
+    await organizationId(),
+    String(body.name ?? ''),
   )
+  return Response.json({ ok: true })
+}
+
+async function renameGroup(request: Request, body: Record<string, unknown>) {
+  const pool = databasePool()
+  const groupId = String(body.groupId)
+  const group = await pool.query<{ is_administrators: boolean }>(
+    'SELECT is_administrators FROM groups WHERE id=$1',
+    [groupId],
+  )
+  if (group.rows[0]?.is_administrators) {
+    const actor = await requireCapability(request, 'manage_principals_groups')
+    if (!actor.authorization.administrator)
+      throw new Response(
+        'Only Administrators may rename the Administrators Group',
+        {
+          status: 403,
+        },
+      )
+  }
+
+  await renameGroupRecord(pool, groupId, String(body.name ?? ''))
+  return Response.json({ ok: true })
+}
+
+async function deleteGroup(body: Record<string, unknown>) {
+  await deleteGroupRecord(databasePool(), String(body.groupId))
   return Response.json({ ok: true })
 }
 

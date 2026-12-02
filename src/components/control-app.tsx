@@ -51,6 +51,7 @@ type Group = {
   display_name: string
   is_administrators: boolean
   capabilities: Array<string>
+  connection_count: number
 }
 type Principal = {
   id: string
@@ -1866,8 +1867,12 @@ export function Users({ data, reload }: View) {
 }
 export function Groups({ data, reload }: View) {
   const [selected, setSelected] = useState(data.groups?.[0]?.id)
-  const group = data.groups?.find((g) => g.id === selected)
+  const [changing, setChanging] = useState<'rename' | 'delete'>()
+  const group = data.groups?.find((g) => g.id === selected) ?? data.groups?.[0]
   const principals = [...(data.users ?? []), ...(data.serviceAccounts ?? [])]
+  const memberCount = (g: Group) =>
+    principals.filter((p) => p.group_ids.includes(g.id)).length
+  const close = () => setChanging(undefined)
   return (
     <Page title="Groups">
       <Form
@@ -1886,15 +1891,12 @@ export function Groups({ data, reload }: View) {
         <div className="group-list">
           {data.groups?.map((g) => (
             <button
-              className={selected === g.id ? 'selected' : ''}
+              className={group?.id == g.id ? 'selected' : ''}
               onClick={() => setSelected(g.id)}
               key={g.id}
             >
               <b>{g.display_name}</b>
-              <small>
-                {principals.filter((p) => p.group_ids.includes(g.id)).length}{' '}
-                members
-              </small>
+              <small>{countOf(memberCount(g), 'member')}</small>
             </button>
           ))}
         </div>
@@ -1903,7 +1905,28 @@ export function Groups({ data, reload }: View) {
             <code>
               {group.is_administrators ? 'PROTECTED GROUP' : 'GROUP DETAIL'}
             </code>
-            <h2>{group.display_name}</h2>
+            <header className="detail-head">
+              <h2>{group.display_name}</h2>
+              <div className="detail-actions">
+                {(!group.is_administrators ||
+                  data.authorization?.administrator) && (
+                  <button
+                    className="secondary"
+                    onClick={() => setChanging('rename')}
+                  >
+                    Rename
+                  </button>
+                )}
+                {!group.is_administrators && (
+                  <button
+                    className="danger"
+                    onClick={() => setChanging('delete')}
+                  >
+                    Delete group
+                  </button>
+                )}
+              </div>
+            </header>
             <h3>Members</h3>
             {principals.map((p) => (
               <Toggle
@@ -1943,7 +1966,85 @@ export function Groups({ data, reload }: View) {
           </section>
         )}
       </div>
+      {group && changing == 'rename' && (
+        <Modal title={`Rename ${group.display_name}`} close={close}>
+          <RenameGroupForm
+            displayName={group.display_name}
+            cancel={close}
+            rename={async (displayName) => {
+              await act('rename-group', {
+                groupId: group.id,
+                name: displayName,
+              })
+              close()
+              reload()
+            }}
+          />
+        </Modal>
+      )}
+      {group && changing == 'delete' && (
+        <Modal title={`Delete ${group.display_name}`} close={close}>
+          <DeleteGroupForm
+            displayName={group.display_name}
+            memberCount={memberCount(group)}
+            connectionCount={group.connection_count}
+            cancel={close}
+            confirm={async () => {
+              await act('delete-group', { groupId: group.id })
+              close()
+              reload()
+            }}
+          />
+        </Modal>
+      )}
     </Page>
+  )
+}
+function RenameGroupForm(p: {
+  displayName: string
+  cancel: () => void
+  rename: (displayName: string) => Promise<void>
+}) {
+  return (
+    <Form
+      submit="Rename group"
+      submitIcon={null}
+      cancel={p.cancel}
+      resetOnSuccess={false}
+      go={(f) => p.rename(String(f.get('name')))}
+    >
+      <Field label="Group name">
+        <input name="name" required defaultValue={p.displayName} />
+      </Field>
+    </Form>
+  )
+}
+export function DeleteGroupForm(p: {
+  displayName: string
+  memberCount: number
+  connectionCount: number
+  cancel: () => void
+  confirm: () => Promise<void>
+}) {
+  return (
+    <Form
+      submit="Delete group"
+      submitIcon={null}
+      cancel={p.cancel}
+      resetOnSuccess={false}
+      go={p.confirm}
+    >
+      <p>
+        <b>{p.displayName}</b> has {countOf(p.memberCount, 'member')} and grants
+        access to {countOf(p.connectionCount, 'MCP Connection')}. Deleting it
+        immediately removes any Capabilities and MCP Connection access its
+        members don't also get from another Group.
+      </p>
+      <p className="fine">
+        Pending access will no longer add new Users to this Group. This cannot
+        be undone.
+      </p>
+    </Form>
   )
 }
 export function Services({ data, reload }: View) {
@@ -2598,6 +2699,9 @@ async function act(action: string, body: Record<string, unknown> = {}) {
 }
 function human(x: string) {
   return x.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())
+}
+function countOf(count: number, noun: string) {
+  return `${count} ${noun}${count == 1 ? '' : 's'}`
 }
 
 function useConnectionData(connectionId?: string) {

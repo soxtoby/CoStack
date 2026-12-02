@@ -6,6 +6,7 @@ import {
   ConnectionSummary,
   ConnectionsEmptyState,
   DeleteConnectionForm,
+  DeleteGroupForm,
 } from './control-app'
 
 test('delete confirmation spells out what is lost and what is kept', () => {
@@ -24,6 +25,25 @@ test('delete confirmation spells out what is lost and what is kept', () => {
   expect(html).toContain('<code>linear__*</code>')
   expect(html).toContain('>Cancel</button>')
   expect(html).toContain('Delete connection')
+})
+
+test('DeleteGroupForm states what the Group grants and that members lose it', () => {
+  const html = renderToStaticMarkup(
+    <DeleteGroupForm
+      displayName="Ops"
+      memberCount={1}
+      connectionCount={2}
+      cancel={() => {}}
+      confirm={() => Promise.resolve()}
+    />,
+  )
+
+  expect(html).toContain(
+    '<b>Ops</b> has 1 member and grants access to 2 MCP Connections.',
+  )
+  expect(html).toContain('removes any Capabilities and MCP Connection access')
+  expect(html).toContain('This cannot be undone.')
+  expect(html).toContain('>Cancel</button>')
 })
 
 test('empty connections explain the available next step', () => {

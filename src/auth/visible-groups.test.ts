@@ -32,6 +32,12 @@ beforeAll(async () => {
   await pool.query(
     "INSERT INTO group_capabilities (group_id, capability_name) VALUES ('ops', 'manage_accounts')",
   )
+  await pool.query(`INSERT INTO mcp_connections
+    (id, organization_id, display_name, namespace, transport, transport_config, state)
+    VALUES ('linear', 'org', 'Linear', 'linear', 'streamable_http', '{}', 'enabled')`)
+  await pool.query(
+    "INSERT INTO connection_groups (connection_id, group_id) VALUES ('linear', 'ops')",
+  )
 })
 afterAll(async () => {
   await pool.end()
@@ -40,7 +46,7 @@ afterAll(async () => {
   await database.close()
 })
 
-test('visibleGroups for a Group manager includes Group Capabilities', async () => {
+test('visibleGroups for a Group manager includes Group Capabilities and MCP Connection count', async () => {
   const result = await visibleGroups(
     pool,
     principal(['manage_principals_groups']),
@@ -52,11 +58,12 @@ test('visibleGroups for a Group manager includes Group Capabilities', async () =
       display_name: 'Ops',
       is_administrators: false,
       capabilities: ['manage_accounts'],
+      connection_count: 1,
     },
   ])
 })
 
-test('visibleGroups for a connection manager lists Groups without Capabilities', async () => {
+test('visibleGroups for a connection manager lists Groups without Capabilities or MCP Connection count', async () => {
   const result = await visibleGroups(pool, principal(['manage_connections']))
 
   expect(result).toEqual([
@@ -65,6 +72,7 @@ test('visibleGroups for a connection manager lists Groups without Capabilities',
       display_name: 'Ops',
       is_administrators: false,
       capabilities: [],
+      connection_count: 0,
     },
   ])
 })
