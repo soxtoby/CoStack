@@ -101,7 +101,8 @@ export class UpstreamOAuth {
     return { authorizationUrl: provider.authorizationUrl.toString() }
   }
 
-  async finish(state: string, code: string) {
+  /** Any attempt consumes the flow, so a code delivered to someone else's browser cannot be replayed by its starter. */
+  async finish(state: string, code: string, principalId: string | undefined) {
     const flow = await this.pool.query(
       `DELETE FROM upstream_oauth_flows WHERE state=$1 AND expires_at>now()
        RETURNING connection_id, account_id, principal_id, secret_ciphertext,
@@ -110,6 +111,10 @@ export class UpstreamOAuth {
     )
     const row = flow.rows[0]
     if (!row) throw new Error('Authorization state is invalid or expired')
+    if (row.principal_id != principalId)
+      throw new Error(
+        'Only the User who started this authorization can complete it',
+      )
     const context = await this.context(
       row.account_id as string,
       row.principal_id as string,

@@ -304,8 +304,12 @@ export class ConnectionManager {
     return this.oauth.start(accountId, principalId)
   }
 
-  async finishOAuth(state: string, code: string) {
-    const completed = await this.oauth.finish(state, code)
+  async finishOAuth(
+    state: string,
+    code: string,
+    principalId: string | undefined,
+  ) {
+    const completed = await this.oauth.finish(state, code, principalId)
     await this.restartConnection(completed.connectionId)
     return completed
   }

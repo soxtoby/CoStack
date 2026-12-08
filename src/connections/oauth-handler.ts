@@ -8,11 +8,12 @@ type OAuthOperations = {
   finishOAuth: (
     state: string,
     code: string,
+    principalId: string | undefined,
   ) => Promise<{ accountId: string; connectionId: string }>
   clientMetadataDocument: () => OAuthClientInformationFull
 }
 
-/** The caller supplies the authenticated Principal. The callback relies on OAuth state, and the client metadata document is public. */
+/** The caller supplies the signed-in Principal. The callback completes only for the Principal who started the flow, and the client metadata document is public. */
 export async function upstreamOAuthHandler(
   request: Request,
   oauth: OAuthOperations,
@@ -48,7 +49,7 @@ export async function upstreamOAuthHandler(
         { error: 'Missing OAuth callback parameters' },
         { status: 400 },
       )
-    const completed = await oauth.finishOAuth(state, code)
+    const completed = await oauth.finishOAuth(state, code, principalId)
     const destination = new URL('/connections', url)
     destination.searchParams.set('connection', completed.connectionId)
     destination.searchParams.set('oauth', 'connected')

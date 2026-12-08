@@ -19,10 +19,10 @@ The document holds only CoStack's name, its OAuth callback URL and the grants it
 ## Controls
 
 - The document lists only CoStack's own callback URL: an authorization server delivering codes for CoStack's client ID anywhere else.
-- Open: the callback does not check that the User completing an authorization started it, so someone who opens another User's authorization link grants that User's Account their upstream access.
+- The callback completes an authorization only for the signed-in User who started it, and discards it on any other attempt: someone who opens another User's authorization link granting that User's Account their upstream access.
 
 ## Accepted risks
 
-- Anyone can name CoStack's client ID in an authorization request, so an upstream consent screen may show CoStack for a request CoStack did not start: codes still reach only CoStack's callback, which rejects state it did not issue.
+- Anyone can name CoStack's client ID in an authorization request, so an upstream consent screen may show CoStack for a request CoStack did not start: codes still reach only CoStack's callback, which completes only flows the signed-in User started.
 - A refresh token taken from CoStack works without a client secret: tokens are encrypted per Account, and a secret would sit in the same vault.
 - Changing the application URL changes CoStack's client ID, so upstreams treat it as a new client and Accounts must be re-authorized: the URL is fixed per deployment.

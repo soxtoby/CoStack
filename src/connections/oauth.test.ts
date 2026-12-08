@@ -234,9 +234,11 @@ describe('upstream OAuth', () => {
       ),
       {
         startOAuth: (id, principal) => oauth.start(id, principal),
-        finishOAuth: (state, code) => oauth.finish(state, code),
+        finishOAuth: (state, code, principal) =>
+          oauth.finish(state, code, principal),
         clientMetadataDocument: () => oauth.clientMetadataDocument(),
       },
+      'user',
     )
     expect(callback.status).toBe(303)
     expect(new URL(callback.headers.get('location')!).pathname).toBe(
@@ -294,7 +296,11 @@ describe('upstream OAuth', () => {
       'another User',
     )
     await expect(
-      oauth.finish(authorization.searchParams.get('state')!, 'test-code'),
+      oauth.finish(
+        authorization.searchParams.get('state')!,
+        'test-code',
+        'user',
+      ),
     ).rejects.toThrow('invalid or expired')
     const encrypted = await pool.query(
       'SELECT secret_ciphertext FROM mcp_accounts WHERE id=$1',
@@ -335,7 +341,7 @@ describe('upstream OAuth', () => {
       'http://gateway.test/api/upstream-oauth/callback',
     )
     expect(authorization.searchParams.get('resource')).toBe(`${oauthBase}mcp`)
-    await oauth.finish(authorization.searchParams.get('state')!, 'code')
+    await oauth.finish(authorization.searchParams.get('state')!, 'code', 'user')
     expect(tokenRequest.get('code_verifier')).toBeTruthy()
     expect(tokenRequest.get('resource')).toBe(`${oauthBase}mcp`)
     const stored = await pool.query(
@@ -362,7 +368,7 @@ describe('upstream OAuth', () => {
       }),
     ).rejects.toThrow('does not match')
     await expect(
-      oauth.finish(authorization.searchParams.get('state')!, 'code'),
+      oauth.finish(authorization.searchParams.get('state')!, 'code', 'user'),
     ).rejects.toThrow('invalid or expired')
   })
 
@@ -457,7 +463,11 @@ describe('upstream OAuth', () => {
       expect(await (await fetch(authorization)).json()).toEqual({
         authorized: true,
       })
-      await oauth.finish(authorization.searchParams.get('state')!, 'code')
+      await oauth.finish(
+        authorization.searchParams.get('state')!,
+        'code',
+        'user',
+      )
       expect(await auth(await oauth.provider(account.id), { serverUrl })).toBe(
         'AUTHORIZED',
       )
@@ -489,12 +499,38 @@ describe('upstream OAuth', () => {
     const started = await oauth.start(account.id, 'administrator')
     const authorization = new URL(started.authorizationUrl)
     expect(authorization.pathname).toBe('/authorize')
-    await oauth.finish(authorization.searchParams.get('state')!, 'code')
+    await oauth.finish(
+      authorization.searchParams.get('state')!,
+      'code',
+      'administrator',
+    )
     expect(await (await oauth.provider(account.id)).tokens()).toMatchObject({
       access_token: 'access',
       refresh_token: 'refresh',
     })
   })
+
+  test.each([
+    { scenario: 'by another User', principalId: 'other' },
+    { scenario: 'without a signed-in User', principalId: undefined },
+  ])(
+    'finish, $scenario, rejects and discards the authorization',
+    async ({ principalId }) => {
+      const account = await personalAccount(`Finished ${principalId}`)
+      const sut = new UpstreamOAuth(pool, vault, 'http://gateway.test')
+      const started = await sut.start(account.id, 'user')
+      const state = new URL(started.authorizationUrl).searchParams.get('state')!
+
+      await expect(sut.finish(state, 'code', principalId)).rejects.toThrow(
+        'Only the User who started this authorization can complete it',
+      )
+
+      await expect(sut.finish(state, 'code', 'user')).rejects.toThrow(
+        'invalid or expired',
+      )
+      expect(await (await sut.provider(account.id)).tokens()).toBeUndefined()
+    },
+  )
 
   test('a non-administrator needs manage_accounts to authorize a Shared Account', async () => {
     const connectionId = (
@@ -533,7 +569,8 @@ describe('upstream OAuth client metadata document', () => {
 
     const result = await upstreamOAuthHandler(new Request(clientId), {
       startOAuth: (id, principal) => sut.start(id, principal),
-      finishOAuth: (state, code) => sut.finish(state, code),
+      finishOAuth: (state, code, principal) =>
+        sut.finish(state, code, principal),
       clientMetadataDocument: () => sut.clientMetadataDocument(),
     })
 
@@ -554,7 +591,7 @@ describe('upstream OAuth client metadata document', () => {
     const authorization = new URL(
       (await sut.start(account.id, 'user')).authorizationUrl,
     )
-    await sut.finish(authorization.searchParams.get('state')!, 'code')
+    await sut.finish(authorization.searchParams.get('state')!, 'code', 'user')
 
     expect(authorization.searchParams.get('client_id')).toBe(clientId)
     expect(tokenRequest.get('client_id')).toBe(clientId)
@@ -570,6 +607,7 @@ describe('upstream OAuth client metadata document', () => {
     await sut.finish(
       new URL(started.authorizationUrl).searchParams.get('state')!,
       'code',
+      'user',
     )
 
     const result = await auth(await sut.provider(account.id), {
@@ -580,23 +618,6 @@ describe('upstream OAuth client metadata document', () => {
     expect(tokenRequest.get('grant_type')).toBe('refresh_token')
     expect(tokenRequest.get('client_id')).toBe(clientId)
   })
-
-  async function personalAccount(displayName: string) {
-    const connection = await manager.create({
-      organizationId: 'org',
-      displayName,
-      transport: { kind: 'streamable_http', url: `${oauthBase}mcp` },
-      groupIds: [],
-      policies: [],
-      state: 'disabled',
-    })
-    return manager.addAccount({
-      connectionId: connection.id,
-      kind: 'personal',
-      ownerUserId: 'user',
-      displayName,
-    })
-  }
 })
 
 describe('upstream OAuth token refresh', () => {
@@ -629,6 +650,7 @@ describe('upstream OAuth token refresh', () => {
     await oauth.finish(
       new URL(started.authorizationUrl).searchParams.get('state')!,
       'code',
+      'user',
     )
 
     expect(
@@ -716,6 +738,7 @@ describe('upstream OAuth token refresh', () => {
     await oauth.finish(
       new URL(started.authorizationUrl).searchParams.get('state')!,
       'code',
+      'user',
     )
     return { oauth, account, connection }
   }
@@ -755,3 +778,20 @@ describe('upstream OAuth token refresh', () => {
     return result.rows[0].authorization_error as string | null
   }
 })
+
+async function personalAccount(displayName: string) {
+  const connection = await manager.create({
+    organizationId: 'org',
+    displayName,
+    transport: { kind: 'streamable_http', url: `${oauthBase}mcp` },
+    groupIds: [],
+    policies: [],
+    state: 'disabled',
+  })
+  return manager.addAccount({
+    connectionId: connection.id,
+    kind: 'personal',
+    ownerUserId: 'user',
+    displayName,
+  })
+}

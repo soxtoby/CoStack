@@ -95,7 +95,11 @@ export async function controlHandler(request: Request) {
 export async function upstreamOAuthRequestHandler(request: Request) {
   try {
     if (request.method === 'GET')
-      return await upstreamOAuthHandler(request, await manager())
+      return await upstreamOAuthHandler(
+        request,
+        await manager(),
+        await signedInPrincipalId(request),
+      )
     const actor = await principal(request)
     return await upstreamOAuthHandler(
       request,
@@ -108,6 +112,16 @@ export async function upstreamOAuthRequestHandler(request: Request) {
       { error: error instanceof Error ? error.message : 'OAuth failed' },
       { status: 400 },
     )
+  }
+}
+
+/** A callback without an allowed session still reaches the flow, which it consumes and rejects. */
+async function signedInPrincipalId(request: Request) {
+  try {
+    return (await principal(request)).current.user.id
+  } catch (error) {
+    if (error instanceof Response) return undefined
+    throw error
   }
 }
 
