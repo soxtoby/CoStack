@@ -32,6 +32,7 @@ import { Route as AppConnectionsNewRouteImport } from './routes/_app.connections
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiSetupSplatRouteImport } from './routes/api/setup/$'
 import { Route as ApiUpstreamOauthCallbackRouteImport } from './routes/api/upstream-oauth/callback'
+import { Route as ApiUpstreamOauthClientMetadataRouteImport } from './routes/api/upstream-oauth/client-metadata'
 import { Route as ApiUpstreamOauthStartRouteImport } from './routes/api/upstream-oauth/start'
 import { Route as AppConnectionsConnectionIdConfigureRouteImport } from './routes/_app.connections_.$connectionId.configure'
 
@@ -150,6 +151,12 @@ const ApiUpstreamOauthCallbackRoute =
     path: '/api/upstream-oauth/callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiUpstreamOauthClientMetadataRoute =
+  ApiUpstreamOauthClientMetadataRouteImport.update({
+    id: '/api/upstream-oauth/client-metadata',
+    path: '/api/upstream-oauth/client-metadata',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiUpstreamOauthStartRoute = ApiUpstreamOauthStartRouteImport.update({
   id: '/api/upstream-oauth/start',
   path: '/api/upstream-oauth/start',
@@ -185,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/setup/$': typeof ApiSetupSplatRoute
   '/api/upstream-oauth/callback': typeof ApiUpstreamOauthCallbackRoute
+  '/api/upstream-oauth/client-metadata': typeof ApiUpstreamOauthClientMetadataRoute
   '/api/upstream-oauth/start': typeof ApiUpstreamOauthStartRoute
   '/connections/$connectionId/configure': typeof AppConnectionsConnectionIdConfigureRoute
 }
@@ -211,6 +219,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/setup/$': typeof ApiSetupSplatRoute
   '/api/upstream-oauth/callback': typeof ApiUpstreamOauthCallbackRoute
+  '/api/upstream-oauth/client-metadata': typeof ApiUpstreamOauthClientMetadataRoute
   '/api/upstream-oauth/start': typeof ApiUpstreamOauthStartRoute
   '/connections/$connectionId/configure': typeof AppConnectionsConnectionIdConfigureRoute
 }
@@ -239,6 +248,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/setup/$': typeof ApiSetupSplatRoute
   '/api/upstream-oauth/callback': typeof ApiUpstreamOauthCallbackRoute
+  '/api/upstream-oauth/client-metadata': typeof ApiUpstreamOauthClientMetadataRoute
   '/api/upstream-oauth/start': typeof ApiUpstreamOauthStartRoute
   '/_app/connections_/$connectionId/configure': typeof AppConnectionsConnectionIdConfigureRoute
 }
@@ -267,6 +277,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/setup/$'
     | '/api/upstream-oauth/callback'
+    | '/api/upstream-oauth/client-metadata'
     | '/api/upstream-oauth/start'
     | '/connections/$connectionId/configure'
   fileRoutesByTo: FileRoutesByTo
@@ -293,6 +304,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/setup/$'
     | '/api/upstream-oauth/callback'
+    | '/api/upstream-oauth/client-metadata'
     | '/api/upstream-oauth/start'
     | '/connections/$connectionId/configure'
   id:
@@ -320,6 +332,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/setup/$'
     | '/api/upstream-oauth/callback'
+    | '/api/upstream-oauth/client-metadata'
     | '/api/upstream-oauth/start'
     | '/_app/connections_/$connectionId/configure'
   fileRoutesById: FileRoutesById
@@ -337,6 +350,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiSetupSplatRoute: typeof ApiSetupSplatRoute
   ApiUpstreamOauthCallbackRoute: typeof ApiUpstreamOauthCallbackRoute
+  ApiUpstreamOauthClientMetadataRoute: typeof ApiUpstreamOauthClientMetadataRoute
   ApiUpstreamOauthStartRoute: typeof ApiUpstreamOauthStartRoute
 }
 
@@ -503,6 +517,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUpstreamOauthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/upstream-oauth/client-metadata': {
+      id: '/api/upstream-oauth/client-metadata'
+      path: '/api/upstream-oauth/client-metadata'
+      fullPath: '/api/upstream-oauth/client-metadata'
+      preLoaderRoute: typeof ApiUpstreamOauthClientMetadataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/upstream-oauth/start': {
       id: '/api/upstream-oauth/start'
       path: '/api/upstream-oauth/start'
@@ -566,6 +587,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiSetupSplatRoute: ApiSetupSplatRoute,
   ApiUpstreamOauthCallbackRoute: ApiUpstreamOauthCallbackRoute,
+  ApiUpstreamOauthClientMetadataRoute: ApiUpstreamOauthClientMetadataRoute,
   ApiUpstreamOauthStartRoute: ApiUpstreamOauthStartRoute,
 }
 export const routeTree = rootRouteImport

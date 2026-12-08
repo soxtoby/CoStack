@@ -45,6 +45,7 @@ let tokenResponse: 'granted' | 'invalid_grant' | 'unavailable' = 'granted'
 let tokenLifetime = 3600
 let oauthBase = ''
 let registrations = 0
+let readsClientMetadataDocuments = false
 const oauthServer: Bun.Server<undefined> = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -60,7 +61,9 @@ const oauthServer: Bun.Server<undefined> = Bun.serve({
         issuer: oauthBase,
         authorization_endpoint: `${oauthBase}authorize`,
         token_endpoint: `${oauthBase}token`,
-        registration_endpoint: `${oauthBase}register`,
+        ...(readsClientMetadataDocuments
+          ? { client_id_metadata_document_supported: true }
+          : { registration_endpoint: `${oauthBase}register` }),
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['client_secret_basic', 'none'],
@@ -81,7 +84,7 @@ const oauthServer: Bun.Server<undefined> = Bun.serve({
     if (url.pathname === '/token') {
       tokenRequest = new URLSearchParams(await request.text())
       tokenRequests++
-      if (tokenRequest.get('client_id')?.startsWith('dynamic-')) {
+      if (/^(dynamic-|https:)/.test(tokenRequest.get('client_id') ?? '')) {
         expect(request.headers.has('authorization')).toBe(false)
       } else expect(request.headers.get('authorization')).toStartWith('Basic ')
       if (tokenResponse === 'invalid_grant')
@@ -232,6 +235,7 @@ describe('upstream OAuth', () => {
       {
         startOAuth: (id, principal) => oauth.start(id, principal),
         finishOAuth: (state, code) => oauth.finish(state, code),
+        clientMetadataDocument: () => oauth.clientMetadataDocument(),
       },
     )
     expect(callback.status).toBe(303)
@@ -511,6 +515,88 @@ describe('upstream OAuth', () => {
       (await oauth.start(account.id, 'manager')).authorizationUrl,
     ).toContain('/authorize?')
   })
+})
+
+describe('upstream OAuth client metadata document', () => {
+  const clientId = 'https://gateway.test/api/upstream-oauth/client-metadata'
+
+  beforeAll(() => {
+    readsClientMetadataDocuments = true
+  })
+
+  afterAll(() => {
+    readsClientMetadataDocuments = false
+  })
+
+  test('upstreamOAuthHandler, given the document URL, serves a document naming that URL and the callback', async () => {
+    const sut = new UpstreamOAuth(pool, vault, 'https://gateway.test')
+
+    const result = await upstreamOAuthHandler(new Request(clientId), {
+      startOAuth: (id, principal) => sut.start(id, principal),
+      finishOAuth: (state, code) => sut.finish(state, code),
+      clientMetadataDocument: () => sut.clientMetadataDocument(),
+    })
+
+    expect(await result.json()).toEqual({
+      client_id: clientId,
+      client_name: 'CoStack',
+      redirect_uris: ['https://gateway.test/api/upstream-oauth/callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    })
+  })
+
+  test('authorization, when the authorization server reads client metadata documents, uses the document URL as the client ID', async () => {
+    const account = await personalAccount('Client metadata document')
+    const sut = new UpstreamOAuth(pool, vault, 'https://gateway.test')
+
+    const authorization = new URL(
+      (await sut.start(account.id, 'user')).authorizationUrl,
+    )
+    await sut.finish(authorization.searchParams.get('state')!, 'code')
+
+    expect(authorization.searchParams.get('client_id')).toBe(clientId)
+    expect(tokenRequest.get('client_id')).toBe(clientId)
+    expect(
+      (await (await sut.provider(account.id)).tokens())?.access_token,
+    ).toBe('access')
+  })
+
+  test('refresh, after authorizing with the document, keeps the document URL as the client ID', async () => {
+    const account = await personalAccount('Client metadata document refresh')
+    const sut = new UpstreamOAuth(pool, vault, 'https://gateway.test')
+    const started = await sut.start(account.id, 'user')
+    await sut.finish(
+      new URL(started.authorizationUrl).searchParams.get('state')!,
+      'code',
+    )
+
+    const result = await auth(await sut.provider(account.id), {
+      serverUrl: `${oauthBase}mcp`,
+    })
+
+    expect(result).toBe('AUTHORIZED')
+    expect(tokenRequest.get('grant_type')).toBe('refresh_token')
+    expect(tokenRequest.get('client_id')).toBe(clientId)
+  })
+
+  async function personalAccount(displayName: string) {
+    const connection = await manager.create({
+      organizationId: 'org',
+      displayName,
+      transport: { kind: 'streamable_http', url: `${oauthBase}mcp` },
+      groupIds: [],
+      policies: [],
+      state: 'disabled',
+    })
+    return manager.addAccount({
+      connectionId: connection.id,
+      kind: 'personal',
+      ownerUserId: 'user',
+      displayName,
+    })
+  }
 })
 
 describe('upstream OAuth token refresh', () => {

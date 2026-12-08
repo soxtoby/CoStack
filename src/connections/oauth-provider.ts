@@ -71,24 +71,27 @@ export class DatabaseOAuthProvider implements OAuthClientProvider {
   private issuedTokens: string | undefined
   private refreshing = false
 
+  /** Offered as the client ID to authorization servers that read client metadata documents. */
+  readonly clientMetadataUrl?: string
+
   constructor(
     private readonly pool: Pool,
     private readonly vault: SecretVault,
     private readonly context: OAuthContext,
     readonly redirectUrl: string,
+    clientMetadataUrl: string | undefined,
     private readonly flowState: string,
     private flow: StoredAuthorization = {},
-  ) {}
+  ) {
+    if (clientMetadataUrl) this.clientMetadataUrl = clientMetadataUrl
+  }
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      redirect_uris: [this.redirectUrl],
-      client_name: 'CoStack',
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-      token_endpoint_auth_method: this.context.client?.clientSecret
-        ? 'client_secret_basic'
-        : 'none',
+      ...publicClientMetadata(this.redirectUrl),
+      ...(this.context.client?.clientSecret
+        ? { token_endpoint_auth_method: 'client_secret_basic' }
+        : {}),
       ...(this.context.client?.scope
         ? { scope: this.context.client.scope }
         : {}),
@@ -339,6 +342,17 @@ export class DatabaseOAuthProvider implements OAuthClientProvider {
     )
     if (result.rowCount !== 1)
       throw new Error('Authorization state is invalid or expired')
+  }
+}
+
+/** How CoStack describes itself when it registers or publishes a metadata document, holding no secret. */
+export function publicClientMetadata(redirectUrl: string): OAuthClientMetadata {
+  return {
+    redirect_uris: [redirectUrl],
+    client_name: 'CoStack',
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
   }
 }
 

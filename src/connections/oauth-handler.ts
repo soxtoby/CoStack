@@ -1,3 +1,5 @@
+import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js'
+
 type OAuthOperations = {
   startOAuth: (
     accountId: string,
@@ -7,15 +9,18 @@ type OAuthOperations = {
     state: string,
     code: string,
   ) => Promise<{ accountId: string; connectionId: string }>
+  clientMetadataDocument: () => OAuthClientInformationFull
 }
 
-/** The caller supplies the authenticated Principal. The callback relies on OAuth state. */
+/** The caller supplies the authenticated Principal. The callback relies on OAuth state, and the client metadata document is public. */
 export async function upstreamOAuthHandler(
   request: Request,
   oauth: OAuthOperations,
   principalId?: string,
 ) {
   const url = new URL(request.url)
+  if (request.method === 'GET' && url.pathname.endsWith('/client-metadata'))
+    return Response.json(oauth.clientMetadataDocument())
   if (request.method === 'POST' && url.pathname.endsWith('/start')) {
     if (!principalId)
       return Response.json({ error: 'Unauthorized' }, { status: 401 })

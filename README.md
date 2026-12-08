@@ -81,6 +81,8 @@ The default `DATABASE_AUTHENTICATION=password` retains the existing connection-s
 
 For ChatGPT, use the gateway's Client ID Metadata Document flow. For Claude, create a predefined OAuth client and enter its client ID and secret in Claude. Both connect to `${APPLICATION_URL}/mcp` and require a publicly reachable HTTPS deployment.
 
+When authorizing upstream Accounts, CoStack uses a Connection's configured OAuth application if it has one. Otherwise it identifies itself with its own Client ID Metadata Document at `${APPLICATION_URL}/api/upstream-oauth/client-metadata` to authorization servers that support them, or falls back to Dynamic Client Registration. Upstreams must be able to fetch that document, so this also needs a publicly reachable HTTPS deployment. Register `${APPLICATION_URL}/api/upstream-oauth/callback` as the redirect URI of any configured OAuth application.
+
 ## Bundled MCPs
 
 Common services appear immediately on Add connection, without registry access. To add another, follow [the bundled catalog guide](docs/bundled-mcps.md).

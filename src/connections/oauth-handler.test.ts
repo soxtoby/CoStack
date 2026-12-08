@@ -18,6 +18,7 @@ test.each(rejections)(
     const response = await upstreamOAuthHandler(new Request(url), {
       startOAuth: unexpectedAuthorization,
       finishOAuth: unexpectedAuthorization,
+      clientMetadataDocument: unexpectedAuthorization,
     })
 
     expect(response.status).toBe(400)

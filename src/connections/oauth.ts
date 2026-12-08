@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { auth } from '@modelcontextprotocol/sdk/client/auth.js'
+import { auth, isHttpsUrl } from '@modelcontextprotocol/sdk/client/auth.js'
 import { loadAuthorization, may } from '../auth/authorization'
-import { DatabaseOAuthProvider } from './oauth-provider'
+import { DatabaseOAuthProvider, publicClientMetadata } from './oauth-provider'
 import { envelopeFrom, toStrings } from './secrets'
+import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { Pool } from 'pg'
 import type { OAuthContext, StoredAuthorization } from './oauth-provider'
 import type { SecretVault } from './secrets'
@@ -90,13 +91,7 @@ export class UpstreamOAuth {
         new Date(Date.now() + FLOW_LIFETIME_MS),
       ],
     )
-    const provider = new DatabaseOAuthProvider(
-      this.pool,
-      this.vault,
-      context,
-      this.callbackUrl(),
-      state,
-    )
+    const provider = this.createProvider(context, state)
     const result = await auth(provider, {
       serverUrl: context.serverUrl,
       ...(context.client?.scope ? { scope: context.client.scope } : {}),
@@ -119,14 +114,7 @@ export class UpstreamOAuth {
       row.account_id as string,
       row.principal_id as string,
     )
-    const provider = new DatabaseOAuthProvider(
-      this.pool,
-      this.vault,
-      context,
-      this.callbackUrl(),
-      '',
-      await this.open(row),
-    )
+    const provider = this.createProvider(context, '', await this.open(row))
     const result = await auth(provider, {
       serverUrl: context.serverUrl,
       authorizationCode: code,
@@ -138,23 +126,48 @@ export class UpstreamOAuth {
   }
 
   async provider(accountId: string) {
-    const context = await this.context(accountId)
+    return this.createProvider(await this.context(accountId), '')
+  }
+
+  /** Authorization servers fetch this from its own URL, which is CoStack's client ID with them. */
+  clientMetadataDocument(): OAuthClientInformationFull {
+    return {
+      client_id: this.clientMetadataUrl(),
+      ...publicClientMetadata(this.callbackUrl()),
+    }
+  }
+
+  private createProvider(
+    context: OAuthContext,
+    flowState: string,
+    flow?: StoredAuthorization,
+  ) {
+    const clientMetadataUrl = this.clientMetadataUrl()
     return new DatabaseOAuthProvider(
       this.pool,
       this.vault,
       context,
       this.callbackUrl(),
-      '',
+      // The SDK rejects a non-HTTPS client ID even before falling back to
+      // registration, so plain-HTTP deployments offer none.
+      isHttpsUrl(clientMetadataUrl) ? clientMetadataUrl : undefined,
+      flowState,
+      flow,
     )
   }
 
+  private clientMetadataUrl() {
+    return this.applicationRoute('/api/upstream-oauth/client-metadata')
+  }
+
   private callbackUrl() {
+    return this.applicationRoute('/api/upstream-oauth/callback')
+  }
+
+  private applicationRoute(path: string) {
     if (!this.applicationUrl)
       throw new Error('APPLICATION_URL is required for upstream OAuth')
-    return new URL(
-      '/api/upstream-oauth/callback',
-      this.applicationUrl,
-    ).toString()
+    return new URL(path, this.applicationUrl).toString()
   }
 
   private async context(

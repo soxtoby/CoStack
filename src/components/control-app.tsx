@@ -890,72 +890,105 @@ function OAuthClientForm(p: {
 }) {
   const [saved, setSaved] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
+  const [formRevision, setFormRevision] = useState(0)
+  const [removeError, setRemoveError] = useState('')
   const hasSecret = p.configuration?.hasSecret || saved
   return (
-    <Form
-      compact
-      className="oauth-client-form"
-      title="Upstream OAuth application"
-      submit="Save OAuth application"
-      resetOnSuccess={false}
-      go={async (f) => {
-        await controlAct('configure-upstream-oauth', {
-          connectionId: p.connectionId,
-          config: {
-            clientId: String(f.get('clientId')),
-            clientSecret: secret ?? '',
-            scope: String(f.get('scope') || '') || undefined,
-          },
-        })
-        setSecret(null)
-        setSaved(true)
-        p.done()
-      }}
-    >
-      <p role="status">
-        {saved
-          ? 'OAuth application saved.'
-          : p.configuration
-            ? 'OAuth application configured.'
-            : 'No OAuth application configured yet.'}
-        {hasSecret && ' Enter a new secret only to replace the saved value.'}
-      </p>
-      <Field label="Client ID">
-        <input
-          name="clientId"
-          required
-          defaultValue={p.configuration?.clientId}
-          onChange={() => setSaved(false)}
-        />
-      </Field>
-      <Field label="Client secret">
-        <input
-          name="clientSecret"
-          type="password"
-          autoComplete="off"
-          data-lpignore="true"
-          data-1p-ignore=""
-          data-bwignore=""
-          required={!hasSecret}
-          value={secret ?? (hasSecret ? '********' : '')}
-          onChange={(e) => {
-            setSecret(e.target.value)
-            setSaved(false)
+    <>
+      <Form
+        key={formRevision}
+        compact
+        className="oauth-client-form"
+        title="Upstream OAuth application"
+        submit="Save OAuth application"
+        resetOnSuccess={false}
+        go={async (f) => {
+          await controlAct('configure-upstream-oauth', {
+            connectionId: p.connectionId,
+            config: {
+              clientId: String(f.get('clientId')),
+              clientSecret: secret ?? '',
+              scope: String(f.get('scope') || '') || undefined,
+            },
+          })
+          setSecret(null)
+          setSaved(true)
+          p.done()
+        }}
+      >
+        <p role="status">
+          {saved
+            ? 'OAuth application saved.'
+            : p.configuration
+              ? 'OAuth application configured.'
+              : 'No OAuth application configured yet.'}
+          {hasSecret && ' Enter a new secret only to replace the saved value.'}
+        </p>
+        <p>
+          Only needed when the server requires a pre-registered application.
+          Otherwise CoStack identifies itself with its client metadata document
+          or registers automatically.
+        </p>
+        <Field label="Client ID">
+          <input
+            name="clientId"
+            required
+            defaultValue={p.configuration?.clientId}
+            onChange={() => setSaved(false)}
+          />
+        </Field>
+        <Field label="Client secret">
+          <input
+            name="clientSecret"
+            type="password"
+            autoComplete="off"
+            data-lpignore="true"
+            data-1p-ignore=""
+            data-bwignore=""
+            required={!hasSecret}
+            value={secret ?? (hasSecret ? '********' : '')}
+            onChange={(e) => {
+              setSecret(e.target.value)
+              setSaved(false)
+            }}
+            onFocus={(e) => {
+              if (secret === null) e.target.select()
+            }}
+          />
+        </Field>
+        <Field label="Scopes">
+          <input
+            name="scope"
+            placeholder="openid profile"
+            defaultValue={p.configuration?.scope}
+            onChange={() => setSaved(false)}
+          />
+        </Field>
+      </Form>
+      {p.configuration && (
+        <button
+          type="button"
+          className="danger"
+          onClick={async () => {
+            setRemoveError('')
+            try {
+              await controlAct('configure-upstream-oauth', {
+                connectionId: p.connectionId,
+              })
+              setSaved(false)
+              setSecret(null)
+              setFormRevision((value) => value + 1)
+              p.done()
+            } catch (x) {
+              setRemoveError(x instanceof Error ? x.message : 'Request failed')
+            }
           }}
-          onFocus={(e) => {
-            if (secret === null) e.target.select()
-          }}
-        />
-      </Field>
-      <Field label="Scopes">
-        <input
-          name="scope"
-          placeholder="openid profile"
-          defaultValue={p.configuration?.scope}
-          onChange={() => setSaved(false)}
-        />
-      </Field>
-    </Form>
+        >
+          Remove OAuth application
+        </button>
+      )}
+      {removeError && <p className="error">{removeError}</p>}
+    </>
   )
 }
 

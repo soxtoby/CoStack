@@ -296,6 +296,10 @@ export class ConnectionManager {
     await this.restartConnection(connectionId)
   }
 
+  clientMetadataDocument() {
+    return this.oauth.clientMetadataDocument()
+  }
+
   startOAuth(accountId: string, principalId: string) {
     return this.oauth.start(accountId, principalId)
   }
