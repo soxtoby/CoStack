@@ -39,6 +39,50 @@ test('ConnectionDetail for an administrator outside the assigned Groups offers A
   expect(result).toContain('Personal sign-in requires a Group you belong to.')
 })
 
+test('ConnectionDetail with an OAuth Account to re-authorize opens its sign-in', async () => {
+  const result = await render(
+    <ConnectionDetail
+      detail={{
+        ...detail({ group_ids: ['ops'], personal_account_eligible: true }),
+        accounts: [
+          {
+            id: 'expired',
+            kind: 'personal',
+            display_name: 'Mine',
+            namespace: 'linear_mine',
+            has_secret: true,
+            authorization_error:
+              'The upstream server rejected the refresh token',
+            secret_names: [],
+          },
+        ],
+      }}
+      canConnections={false}
+      canAccounts={false}
+      reauthorize="expired"
+      reload={() => {}}
+    />,
+  )
+
+  expect(result).toContain('<h2>Reconfigure account</h2>')
+  expect(result).toContain('value="Mine"')
+  expect(result).toContain('Sign in with OAuth')
+})
+
+test('ConnectionDetail with an Account to re-authorize that is not listed opens nothing', async () => {
+  const result = await render(
+    <ConnectionDetail
+      detail={detail({ group_ids: ['ops'], personal_account_eligible: true })}
+      canConnections={false}
+      canAccounts={false}
+      reauthorize="missing"
+      reload={() => {}}
+    />,
+  )
+
+  expect(result).not.toContain('<dialog')
+})
+
 test('AccountForm for an account manager outside the assigned Groups starts on Shared', () => {
   const result = renderToStaticMarkup(
     accountForm({ shared: true, personalEligible: false }),

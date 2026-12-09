@@ -288,7 +288,9 @@ type ControlData = {
 
 export function Connections({ data }: { data: Data }) {
   const [control, setControl] = useState<ControlData>()
-  const { connection: selected } = useSearch({ from: '/_app/connections' })
+  const { connection: selected, reauthorize } = useSearch({
+    from: '/_app/connections',
+  })
   const navigate = useNavigate({ from: '/connections' })
   const setSelected = (connection: string) =>
     void navigate({ search: selected === connection ? {} : { connection } })
@@ -351,6 +353,7 @@ export function Connections({ data }: { data: Data }) {
                     detail={control.detail}
                     canConnections={Boolean(canConnections)}
                     canAccounts={Boolean(canAccounts)}
+                    reauthorize={reauthorize}
                     reload={() => load(control.detail!.id)}
                   />
                 </section>
@@ -610,11 +613,15 @@ export function ConnectionDetail(p: {
   detail: ControlData['detail']
   canConnections: boolean
   canAccounts: boolean
+  /** An Account to open for reconfiguration, from a link the gateway gave an agent. */
+  reauthorize?: string | undefined
   reload: () => void
 }) {
   const d = p.detail!
   const bundled = findBundledMcp(d.transport_config)
-  const [credentials, setCredentials] = useState<string>()
+  const [credentials, setCredentials] = useState(
+    d.accounts.find((account) => account.id == p.reauthorize)?.id,
+  )
   const [addingAccount, setAddingAccount] = useState(false)
   const canAddAccount = p.canAccounts || d.personal_account_eligible
   return (

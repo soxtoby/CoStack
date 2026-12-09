@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { loadAuthorization, may } from '../auth/authorization'
+import { UpstreamAuthorizationRequiredError } from '../connections/authorization-failure'
 import { evaluateToolPolicy, policyFromRow } from '../connections/policy'
 import { writeAudit } from './audit'
 import type { ConnectionManager } from '../connections/manager'
@@ -19,6 +21,7 @@ export class GatewayService {
   constructor(
     private pool: Pool,
     private connections: ConnectionManager,
+    private applicationUrl: URL,
   ) {}
 
   close() {
@@ -217,16 +220,51 @@ export class GatewayService {
       )
       return result
     } catch (error) {
+      const failure = tool
+        ? await this.explainFailure(principal, tool, error)
+        : error
       await this.audit(
         principal,
         tool,
         clientId,
         'failure',
         performance.now() - started,
-        error instanceof GatewayError ? error.code : 'upstream_error',
+        failure instanceof GatewayError ? failure.code : 'upstream_error',
       )
-      throw error
+      throw failure
     }
+  }
+
+  /** Tells the agent how its user can get an Account working again, so they need not hunt for it in CoStack. */
+  private async explainFailure(
+    principal: GatewayPrincipal,
+    tool: GatewayTool,
+    error: unknown,
+  ) {
+    if (
+      !(error instanceof UpstreamAuthorizationRequiredError) ||
+      !tool.accountId
+    )
+      return error
+
+    const account = `Account "${tool.accountName}" on ${tool.connectionName}`
+    const remedy = (await this.canReauthorize(principal, tool))
+      ? `Give the user this link to re-authorize ${account}, then retry when they're done: ${reauthorizationUrl(this.applicationUrl, tool.connectionId, tool.accountId)}`
+      : `${account} must be re-authorized in CoStack by a user who manages shared Accounts.`
+    return new GatewayError(
+      `${error.message}\n${remedy}`,
+      'reauthorization_required',
+    )
+  }
+
+  /** Matches who may sign in again or replace the credentials; a Service Account has no browser session to do either. */
+  private async canReauthorize(principal: GatewayPrincipal, tool: GatewayTool) {
+    if (principal.kind == 'service_account') return false
+    // The catalog holds only the principal's own Personal Accounts.
+    if (tool.accountKind == 'personal') return true
+
+    const authorization = await loadAuthorization(principal.id, this.pool)
+    return !!authorization && may(authorization, 'manage_accounts')
   }
 
   async createApproval(
@@ -309,6 +347,18 @@ export class GatewayService {
       ...(errorCode ? { errorCode } : {}),
     })
   }
+}
+
+/** Opens the Account's Reconfigure dialog, which starts a sign-in bound to whoever opens it. */
+function reauthorizationUrl(
+  applicationUrl: URL,
+  connectionId: string,
+  accountId: string,
+) {
+  const url = new URL('/connections', applicationUrl)
+  url.searchParams.set('connection', connectionId)
+  url.searchParams.set('reauthorize', accountId)
+  return url
 }
 
 function hashArguments(args: Record<string, unknown>) {

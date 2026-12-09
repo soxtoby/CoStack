@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import { UpstreamAuthorizationRequiredError } from '../connections/authorization-failure'
 import { migrate } from '../database/migrate'
 import { GatewayError, GatewayService } from './service'
 import { createGatewayServer } from './server'
@@ -33,7 +34,8 @@ const connections = {
     return Promise.resolve({ content: [{ type: 'text', text: 'done' }] })
   },
 }
-const service = new GatewayService(pool, connections as never)
+const applicationUrl = new URL('https://gateway.test')
+const service = new GatewayService(pool, connections as never, applicationUrl)
 const user: GatewayPrincipal = {
   id: 'user',
   organizationId: 'org',
@@ -379,4 +381,103 @@ describe('GatewayService', () => {
       await pool.query("DELETE FROM mcp_accounts WHERE id='only'")
     }
   })
+})
+
+describe('GatewayService.call when the upstream server needs an Account re-authorized', () => {
+  const sut = new GatewayService(
+    pool,
+    {
+      callAccountTool: () =>
+        Promise.reject(
+          new UpstreamAuthorizationRequiredError(
+            'The upstream server rejected the refresh token',
+          ),
+        ),
+    } as never,
+    applicationUrl,
+  )
+  const accountManager: GatewayPrincipal = {
+    ...user,
+    id: 'account_manager',
+  }
+  const serviceAccount: GatewayPrincipal = {
+    ...user,
+    id: 'service',
+    kind: 'service_account',
+  }
+
+  beforeAll(async () => {
+    await pool.query(
+      "INSERT INTO principals(id,organization_id,kind,display_name) VALUES ('account_manager','org','user','Account manager')",
+    )
+    await pool.query(
+      "INSERT INTO groups(id,organization_id,display_name) VALUES ('account_managers','org','Account managers')",
+    )
+    await pool.query(
+      "INSERT INTO group_capabilities(group_id,capability_name) VALUES ('account_managers','manage_accounts')",
+    )
+    await pool.query(
+      "INSERT INTO group_memberships(group_id,principal_id) VALUES ('readers','account_manager'),('account_managers','account_manager')",
+    )
+    await pool.query(`INSERT INTO mcp_accounts(id,connection_id,kind,owner_user_id,display_name,namespace) VALUES
+      ('expired_personal','c','personal','user','Mine','github_mine'),
+      ('expired_shared','c','shared',NULL,'Team','github_team')`)
+  })
+
+  afterAll(async () => {
+    await pool.query("DELETE FROM mcp_accounts WHERE connection_id='c'")
+  })
+
+  test.each([
+    [
+      'owner of a Personal Account',
+      user,
+      'github_mine',
+      'Mine',
+      'expired_personal',
+    ],
+    [
+      'account manager on a Shared Account',
+      accountManager,
+      'github_team',
+      'Team',
+      'expired_shared',
+    ],
+  ])(
+    'for the %s, links the agent to the Account in CoStack',
+    async (_, principal, accountNamespace, accountDisplayName, accountId) => {
+      const result = sut.call(
+        principal,
+        `${accountNamespace}__read_issue`,
+        {},
+        'ordinary',
+      )
+
+      await expect(result).rejects.toMatchObject({
+        code: 'reauthorization_required',
+        message: `The upstream server rejected the refresh token\nGive the user this link to re-authorize Account "${accountDisplayName}" on GitHub, then retry when they're done: https://gateway.test/connections?connection=c&reauthorize=${accountId}`,
+      })
+    },
+  )
+
+  test.each([
+    ['User without manage_accounts', user],
+    ['Service Account', serviceAccount],
+  ])(
+    'on a Shared Account for a %s, says who can re-authorize it instead of linking',
+    async (_, principal) => {
+      const result = sut.call(
+        principal,
+        'github_team__read_issue',
+        {},
+        'ordinary',
+      )
+
+      await expect(result).rejects.toMatchObject({
+        code: 'reauthorization_required',
+        message:
+          'The upstream server rejected the refresh token\nAccount "Team" on GitHub must be re-authorized in CoStack by a user who manages shared Accounts.',
+      })
+    },
+  )
 })

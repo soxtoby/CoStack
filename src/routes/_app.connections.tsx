@@ -5,11 +5,18 @@ export const Route = createFileRoute('/_app/connections')({
   component: Page,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { connection?: string; oauth?: 'connected' } => ({
+  ): {
+    connection?: string
+    oauth?: 'connected'
+    reauthorize?: string
+  } => ({
     ...(typeof search.connection === 'string'
       ? { connection: search.connection }
       : {}),
     ...(search.oauth === 'connected' ? { oauth: 'connected' as const } : {}),
+    ...(typeof search.reauthorize === 'string'
+      ? { reauthorize: search.reauthorize }
+      : {}),
   }),
 })
 

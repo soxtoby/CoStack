@@ -20,6 +20,7 @@ async function gatewayService() {
       new GatewayService(
         databasePool(),
         new ConnectionManager(databasePool(), vault),
+        applicationUrl,
       ),
   )
   return servicePromise

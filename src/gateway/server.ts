@@ -21,6 +21,7 @@ export async function createGatewayServer(
     {
       instructions:
         'Connected service operations are directly callable, with one definition per connection operation. Pass upstream parameters in arguments and select account by namespace when multiple accounts are listed. Respect availability and approval requirements. ' +
+        'When a call fails because an account needs re-authorization, give the user the CoStack link from the result. ' +
         (principal.kind === 'service_account'
           ? 'Service Accounts cannot invoke approval-required tools.'
           : principal.approvalMethod === 'client_managed'

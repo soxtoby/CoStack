@@ -664,7 +664,11 @@ describe('ConnectionManager', () => {
         healthy: false,
         error: 'authentication required',
       })
-      const service = new GatewayService(pool, authenticated)
+      const service = new GatewayService(
+        pool,
+        authenticated,
+        new URL('https://gateway.test'),
+      )
       const result = await service.call(
         { id: 'one', organizationId: 'org', kind: 'user', displayName: 'One' },
         {

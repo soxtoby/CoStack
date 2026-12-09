@@ -97,7 +97,11 @@ test('upstream annotations survive HTTP discovery, persistence, gateway listing 
     crypto.getRandomValues(new Uint8Array(32)).toBase64(),
   )
   const manager = new ConnectionManager(pool, vault)
-  const service = new GatewayService(pool, manager)
+  const service = new GatewayService(
+    pool,
+    manager,
+    new URL('https://gateway.test'),
+  )
   const principal = {
     id: 'user',
     organizationId: 'org',
