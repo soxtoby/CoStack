@@ -1,7 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { expect, test } from "bun:test";
 import { Pool } from "pg";
@@ -111,7 +110,7 @@ test("upstream annotations survive HTTP discovery, persistence, gateway listing 
         approvalMethod: "client_managed"
     } as const;
     async function listTools() {
-        const server = await createGatewayServer(service, principal);
+        const server = createGatewayServer(service, principal);
         const client = new Client({ name: "annotations-test", version: "1" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await server.connect(serverTransport);
@@ -209,10 +208,7 @@ test("upstream annotations survive HTTP discovery, persistence, gateway listing 
                 tool => tool.qualifiedName === "fixture__append"
             )
         ).toBeUndefined();
-        const server = await createGatewayServer(service, {
-            ...principal,
-            approvalMethod: "gateway_enforced"
-        });
+        const server = createGatewayServer(service, { ...principal, approvalMethod: "gateway_enforced" });
         const client = new Client({ name: "policy-enforcement", version: "1" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await server.connect(serverTransport);

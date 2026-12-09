@@ -24,6 +24,7 @@
         "@electric-sql/pglite": "^0.5.8",
         "@electric-sql/pglite-socket": "^0.2.11",
         "@modelcontextprotocol/sdk": "^1.30.0",
+        "@modelcontextprotocol/server": "2.5.0",
         "@tanstack/react-router": "1.170.32",
         "@tanstack/react-start": "1.168.49",
         "better-auth": "1.7.2",
@@ -34,6 +35,7 @@
         "sonant": "^0.6.0"
     },
     "devDependencies": {
+        "@modelcontextprotocol/client": "2.5.0",
         "@tanstack/eslint-config": "0.4.0",
         "@tanstack/router-cli": "1.167.33",
         "@types/bun": "1.4.0",

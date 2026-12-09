@@ -1,5 +1,4 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { expect, test } from "bun:test";
 import { createGatewayServer } from "./server";
 import type { GatewayService } from "./service";
@@ -8,7 +7,7 @@ test("advertises no CoStack tools when no connection tools are accessible", asyn
     const service = {
         accessibleTools: () => Promise.resolve([])
     } as unknown as GatewayService;
-    const server = await createGatewayServer(service, {
+    const server = createGatewayServer(service, {
         id: "user",
         organizationId: "org",
         displayName: "User",

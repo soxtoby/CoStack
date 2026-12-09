@@ -11,7 +11,9 @@ import type { GatewayPrincipal, GatewayTool, GatewayToolTarget } from "./types";
 export class GatewayError extends Error {
     constructor(
         message: string,
-        readonly code: string
+        readonly code: string,
+        /** A CoStack page where the user can resolve the error themselves. */
+        readonly link?: { url: URL; message: string; }
     ) {
         super(message);
     }
@@ -255,15 +257,19 @@ export class GatewayService {
         }
 
         const account = `Account "${tool.accountName}" on ${tool.connectionName}`;
-        const remedy = (await this.canReauthorize(principal, tool))
-            ? `Give the user this link to re-authorize ${account}, then retry when they're done: ${
-                reauthorizationUrl(this.applicationUrl, tool.connectionId, tool.accountId)
-            }`
-            : `${account} must be re-authorized in CoStack by a user who manages shared Accounts.`;
-        return new GatewayError(
-            `${error.message}\n${remedy}`,
-            "reauthorization_required"
-        );
+        if (await this.canReauthorize(principal, tool)) {
+            const url = reauthorizationUrl(this.applicationUrl, tool.connectionId, tool.accountId);
+            return new GatewayError(
+                `${error.message}\nGive the user this link to re-authorize ${account}, then retry when they're done: ${url}`,
+                "reauthorization_required",
+                { url, message: `Re-authorize ${account} in CoStack.` }
+            );
+        } else {
+            return new GatewayError(
+                `${error.message}\n${account} must be re-authorized in CoStack by a user who manages shared Accounts.`,
+                "reauthorization_required"
+            );
+        }
     }
 
     /** Matches who may sign in again or replace the credentials; a Service Account has no browser session to do either. */

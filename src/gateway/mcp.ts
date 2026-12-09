@@ -1,36 +1,38 @@
 import { requireMcpAuth } from "@better-auth/mcp";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { JWTPayload } from "jose";
 import { auth } from "../auth/auth";
 import { ConnectionManager } from "../connections/manager";
 import { SecretVault } from "../connections/secrets";
 import { databasePool } from "../database/pool";
-import { createGatewayServer } from "./server";
+import { GatewayHandler } from "./handler";
 import { GatewayService } from "./service";
-import type { GatewayPrincipal } from "./types";
 
 const applicationUrl = new URL(
     process.env.APPLICATION_URL ?? "http://localhost:3000"
 );
-let servicePromise: Promise<GatewayService> | undefined;
+let gatewayPromise: Promise<{ service: GatewayService; handler: GatewayHandler; }> | undefined;
 
-async function gatewayService() {
-    servicePromise ??= SecretVault.fromBase64(requiredSecretKey()).then(
-        vault =>
-            new GatewayService(
+async function gateway() {
+    gatewayPromise ??= SecretVault.fromBase64(requiredSecretKey()).then(
+        vault => {
+            const service = new GatewayService(
                 databasePool(),
                 new ConnectionManager(databasePool(), vault),
                 applicationUrl
-            )
+            );
+            return { service, handler: new GatewayHandler(service) };
+        }
     );
-    return servicePromise;
+    return gatewayPromise;
 }
 
 export async function closeGateway() {
-    if (!servicePromise)
+    if (!gatewayPromise)
         return;
-    await (await servicePromise).close();
-    servicePromise = undefined;
+    const { service, handler } = await gatewayPromise;
+    await handler.close();
+    await service.close();
+    gatewayPromise = undefined;
 }
 
 function requiredSecretKey() {
@@ -58,13 +60,13 @@ export function validateGatewayRequest(request: Request) {
 const protectedMcpHandler = requireMcpAuth(
     auth,
     async (request, claims) => {
-        const service = await gatewayService();
+        const { service, handler } = await gateway();
         const principal = claims.sub
             ? await service.loadPrincipal(claims.sub, tokenClientId(claims))
             : undefined;
         if (!principal)
             return jsonRpcError(403, "Principal is disabled or unknown");
-        return serveMcpRequest(request, service, principal, tokenClientId(claims));
+        return handler.handle(request, principal, tokenClientId(claims));
     },
     {
         resource: applicationUrl.href.replace(/\/$/, "") + "/mcp",
@@ -75,20 +77,6 @@ const protectedMcpHandler = requireMcpAuth(
 export function mcpHandler(request: Request) {
     const invalid = validateGatewayRequest(request);
     return invalid ?? protectedMcpHandler(request);
-}
-
-export async function serveMcpRequest(
-    request: Request,
-    service: GatewayService,
-    principal: GatewayPrincipal,
-    clientId?: string
-) {
-    const server = await createGatewayServer(service, principal, clientId);
-    const transport = new WebStandardStreamableHTTPServerTransport({
-        enableJsonResponse: true
-    });
-    await server.connect(transport);
-    return transport.handleRequest(request);
 }
 
 function tokenClientId(claims: JWTPayload) {

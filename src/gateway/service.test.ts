@@ -1,13 +1,12 @@
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Pool } from "pg";
 import { UpstreamAuthorizationRequiredError } from "../connections/authorization-failure";
 import { migrate } from "../database/migrate";
+import { GatewayHandler } from "./handler";
 import { createGatewayServer } from "./server";
 import { GatewayError, GatewayService } from "./service";
 import type { GatewayPrincipal } from "./types";
@@ -87,10 +86,40 @@ afterAll(async () => {
     await database.close();
 });
 
+async function connectWithApproval(
+    principal: GatewayPrincipal,
+    approve: () => boolean,
+    // The approved retry carries the approval, so a misbehaving client could alter or resend it.
+    interceptRetry: (retry: RequestInit & { body: string; }) => RequestInit = retry => retry
+) {
+    const handler = new GatewayHandler(service);
+    const client = new Client(
+        { name: "approval-test", version: "1" },
+        { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    client.setRequestHandler("elicitation/create", () => {
+        const approved = approve();
+        return Promise.resolve({ action: approved ? "accept" : "decline", content: { approve: approved } });
+    });
+    await client.connect(
+        new StreamableHTTPClientTransport(new URL("https://gateway.test/mcp"), {
+            fetch: (url, init) =>
+                handler.handle(
+                    new Request(
+                        url,
+                        typeof init?.body == "string" && init.body.includes('"inputResponses"') ? interceptRetry({ ...init, body: init.body }) : init
+                    ),
+                    principal
+                )
+        })
+    );
+    return { client, handler };
+}
+
 describe("GatewayService", () => {
     test("MCP discovery advertises only the principal accessible services and explains execution", async () => {
         for (const principal of [user, { ...user, id: "other" }]) {
-            const server = await createGatewayServer(service, principal);
+            const server = createGatewayServer(service, principal);
             const client = new Client({ name: "discovery-test", version: "1" });
             const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
             await server.connect(serverTransport);
@@ -179,7 +208,7 @@ describe("GatewayService", () => {
       ('personal','c','personal','user','Personal','github_personal'),
       ('shared','c','shared',NULL,'Personal','github_shared'),
       ('hidden','c','personal','other','Private','github_hidden')`);
-        const server = await createGatewayServer(service, user);
+        const server = createGatewayServer(service, user);
         const client = new Client({ name: "direct-test", version: "1" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await server.connect(serverTransport);
@@ -306,21 +335,10 @@ describe("GatewayService", () => {
         ) {
             let approve = false;
             let prompts = 0;
-            const server = await createGatewayServer(service, principal);
-            const client = new Client(
-                { name: "approval-test", version: "1" },
-                { capabilities: { elicitation: { form: {} } } }
-            );
-            client.setRequestHandler(ElicitRequestSchema, () => {
+            const { client, handler } = await connectWithApproval(principal, () => {
                 prompts++;
-                return Promise.resolve({
-                    action: approve ? "accept" : "decline",
-                    content: { approve }
-                });
+                return approve;
             });
-            const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-            await server.connect(serverTransport);
-            await client.connect(clientTransport);
             try {
                 const before = calls.length;
                 const invoke = () =>
@@ -344,8 +362,52 @@ describe("GatewayService", () => {
                 );
             } finally {
                 await client.close();
-                await server.close();
+                await handler.close();
             }
+        }
+    });
+
+    test("gateway-enforced approval does not run an approved call again when the client replays its retry", async () => {
+        const principal = { ...user, approvalMethod: "gateway_enforced" as const };
+        let approvedRetry: RequestInit = {};
+        const { client, handler } = await connectWithApproval(principal, () => true, retry => approvedRetry = retry);
+        try {
+            await client.callTool({ name: "github.write_issue", arguments: { arguments: { value: "once" } } });
+            const before = calls.length;
+
+            const result = await handler.handle(new Request("https://gateway.test/mcp", approvedRetry), principal);
+
+            expect(await result.text()).toContain("Approval is invalid, expired, or already used");
+            expect(calls.length).toBe(before);
+        } finally {
+            await client.close();
+            await handler.close();
+        }
+    });
+
+    test("gateway-enforced approval does not run a call whose arguments changed after the user approved it", async () => {
+        const approved = JSON.stringify({ value: "approved" });
+        const { client, handler } = await connectWithApproval(
+            { ...user, approvalMethod: "gateway_enforced" },
+            () => true,
+            retry => ({ ...retry, body: retry.body.replace(approved, JSON.stringify({ value: "changed" })) })
+        );
+        try {
+            const before = calls.length;
+
+            const result = await client.callTool({
+                name: "github.write_issue",
+                arguments: { arguments: { value: "approved" } }
+            });
+
+            expect(result).toMatchObject({
+                isError: true,
+                content: [{ type: "text", text: "Approval is invalid, expired, or already used" }]
+            });
+            expect(calls.length).toBe(before);
+        } finally {
+            await client.close();
+            await handler.close();
         }
     });
 
@@ -353,7 +415,7 @@ describe("GatewayService", () => {
         await pool.query(
             "INSERT INTO mcp_accounts(id,connection_id,kind,display_name,namespace) VALUES ('only','c','shared','Only','github_only')"
         );
-        const server = await createGatewayServer(service, user);
+        const server = createGatewayServer(service, user);
         const client = new Client({ name: "single-account-test", version: "1" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await server.connect(serverTransport);
