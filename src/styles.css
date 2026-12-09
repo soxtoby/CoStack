@@ -570,6 +570,11 @@ fieldset {
     position: absolute;
     opacity: 0;
 }
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
 .check span,
 .chips span {
     display: inline-block;
@@ -1451,6 +1456,12 @@ fieldset {
 }
 .inspector {
     padding: 14px;
+}
+.group-sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0 28px;
+    align-items: start;
 }
 .inspector > code {
     font: 11px/1.5 var(--font-mono);

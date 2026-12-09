@@ -46,7 +46,7 @@ afterAll(async () => {
     await database.close();
 });
 
-test("visibleGroups for a Group manager includes Group Capabilities and MCP Connection count", async () => {
+test("visibleGroups for a Group manager includes Group Capabilities and MCP Connections", async () => {
     const result = await visibleGroups(
         pool,
         principal(["manage_principals_groups"])
@@ -58,12 +58,12 @@ test("visibleGroups for a Group manager includes Group Capabilities and MCP Conn
             display_name: "Ops",
             is_administrators: false,
             capabilities: ["manage_accounts"],
-            connection_count: 1
+            connections: [{ id: "linear", display_name: "Linear" }]
         }
     ]);
 });
 
-test("visibleGroups for a connection manager lists Groups without Capabilities or MCP Connection count", async () => {
+test("visibleGroups for a connection manager lists Groups without Capabilities or MCP Connections", async () => {
     const result = await visibleGroups(pool, principal(["manage_connections"]));
 
     expect(result).toEqual([
@@ -72,7 +72,7 @@ test("visibleGroups for a connection manager lists Groups without Capabilities o
             display_name: "Ops",
             is_administrators: false,
             capabilities: [],
-            connection_count: 0
+            connections: []
         }
     ]);
 });

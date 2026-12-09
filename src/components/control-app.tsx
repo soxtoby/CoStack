@@ -31,7 +31,7 @@ type Group = {
     display_name: string;
     is_administrators: boolean;
     capabilities: Array<string>;
-    connection_count: number;
+    connections: Array<{ id: string; display_name: string; }>;
 };
 type Principal = {
     id: string;
@@ -1894,36 +1894,52 @@ export function Groups({ data, reload }: View) {
                                 )}
                             </div>
                         </header>
-                        <h3>Members</h3>
-                        {principals.map(p => (
-                            <Toggle
-                                key={p.id}
-                                checked={p.group_ids.includes(group.id)}
-                                label={p.display_name}
-                                change={v =>
-                                    act("set-membership", {
-                                        groupId: group.id,
-                                        principalId: p.id,
-                                        enabled: v
-                                    }).then(reload)}
-                            />
-                        ))}
-                        <h3>Capabilities</h3>
-                        {data.capabilityOptions?.map(c => (
-                            <Toggle
-                                key={c}
-                                disabled={group.is_administrators}
-                                checked={group.is_administrators || group.capabilities.includes(c)}
-                                label={c == "manage_accounts" ? "Manage shared accounts" : human(c)}
-                                change={v =>
-                                    act("set-capabilities", {
-                                        groupId: group.id,
-                                        capabilities: v
-                                            ? [...group.capabilities, c]
-                                            : group.capabilities.filter(x => x !== c)
-                                    }).then(reload)}
-                            />
-                        ))}
+                        <div className="group-sections">
+                            <div>
+                                <h3>Members</h3>
+                                {principals.map(p => (
+                                    <Toggle
+                                        key={p.id}
+                                        checked={p.group_ids.includes(group.id)}
+                                        label={p.display_name}
+                                        change={v =>
+                                            act("set-membership", {
+                                                groupId: group.id,
+                                                principalId: p.id,
+                                                enabled: v
+                                            }).then(reload)}
+                                    />
+                                ))}
+                            </div>
+                            <div>
+                                <h3>Capabilities</h3>
+                                {data.capabilityOptions?.map(c => (
+                                    <Toggle
+                                        key={c}
+                                        disabled={group.is_administrators}
+                                        checked={group.is_administrators || group.capabilities.includes(c)}
+                                        label={c == "manage_accounts" ? "Manage shared accounts" : human(c)}
+                                        change={v =>
+                                            act("set-capabilities", {
+                                                groupId: group.id,
+                                                capabilities: v
+                                                    ? [...group.capabilities, c]
+                                                    : group.capabilities.filter(x => x !== c)
+                                            }).then(reload)}
+                                    />
+                                ))}
+                            </div>
+                            <div>
+                                <h3>MCP Connections</h3>
+                                {group.connections.length
+                                    ? (
+                                        <div className="chips">
+                                            {group.connections.map(c => <span key={c.id}>{c.display_name}</span>)}
+                                        </div>
+                                    )
+                                    : <p className="fine">None. Grant access from an MCP Connection's Group access settings.</p>}
+                            </div>
+                        </div>
                     </section>
                 )}
             </div>
@@ -1948,7 +1964,7 @@ export function Groups({ data, reload }: View) {
                     <DeleteGroupForm
                         displayName={group.display_name}
                         memberCount={memberCount(group)}
-                        connectionCount={group.connection_count}
+                        connectionCount={group.connections.length}
                         cancel={close}
                         confirm={async () => {
                             await act("delete-group", { groupId: group.id });
