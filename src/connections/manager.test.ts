@@ -172,6 +172,44 @@ describe("ConnectionManager", () => {
             }
         }
     });
+    test("setGroupAccess grants and removes one Group and makes an earlier edit conflict", async () => {
+        const input = {
+            organizationId: "org",
+            displayName: "Group access",
+            transport: {
+                kind: "streamable_http" as const,
+                url: "https://mcp.example.test/group-access"
+            },
+            groupIds: [],
+            policies: [{ pattern: "*", effect: "block" as const }],
+            state: "enabled" as const
+        };
+        const connection = await manager.create(input);
+        const groups = async () =>
+            (
+                await pool.query(
+                    "SELECT group_id FROM connection_groups WHERE connection_id=$1",
+                    [connection.id]
+                )
+            ).rows;
+        try {
+            await manager.setGroupAccess(connection.id, "group", true);
+            expect(await groups()).toEqual([{ group_id: "group" }]);
+
+            await expect(
+                manager.edit(connection.id, connection.revision, input)
+            ).rejects.toBeInstanceOf(RevisionConflictError);
+            expect(await groups()).toEqual([{ group_id: "group" }]);
+
+            await manager.setGroupAccess(connection.id, "group", false);
+            expect(await groups()).toEqual([]);
+        } finally {
+            await pool.query("DELETE FROM mcp_connections WHERE id=$1", [
+                connection.id
+            ]);
+        }
+    });
+
     test("edit that changes only Group access saves without contacting a rejecting upstream", async () => {
         let connectionId: string | undefined;
         let rejecting = false;

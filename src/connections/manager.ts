@@ -187,6 +187,28 @@ export class ConnectionManager {
     }
 
     /**
+     * Grants or removes one Group's access. The revision still advances so an
+     * edit form opened before this change conflicts instead of restoring the
+     * old Group access.
+     */
+    async setGroupAccess(id: string, groupId: string, granted: boolean) {
+        await this.transaction(async database => {
+            const result = await database.query(
+                "UPDATE mcp_connections SET revision=revision+1,updated_at=now() WHERE id=$1",
+                [id]
+            );
+            if (result.rowCount !== 1)
+                throw new Error("Connection not found");
+            await database.query(
+                granted
+                    ? "INSERT INTO connection_groups(connection_id,group_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
+                    : "DELETE FROM connection_groups WHERE connection_id=$1 AND group_id=$2",
+                [id, groupId]
+            );
+        });
+    }
+
+    /**
      * Removes a connection together with its Accounts, Tool Policies, Group
      * access, and tool inventory. Audit records keep their history.
      */

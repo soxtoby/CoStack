@@ -58,6 +58,7 @@ type Data = {
         group_ids: Array<string>;
     }>;
     serviceAccounts?: Array<Principal>;
+    connections?: Array<{ id: string; display_name: string; }>;
     providers?: Array<{
         provider_id: string;
         domain: string;
@@ -1839,6 +1840,9 @@ export function Groups({ data, reload }: View) {
     const group = data.groups?.find(g => g.id === selected) ?? data.groups?.[0];
     const principals = [...(data.users ?? []), ...(data.serviceAccounts ?? [])];
     const memberCount = (g: Group) => principals.filter(p => p.group_ids.includes(g.id)).length;
+    const canConnections = data.authorization?.administrator
+        || data.authorization?.capabilities.includes("manage_connections");
+    const connections = canConnections ? data.connections ?? [] : group?.connections ?? [];
     const close = () => setChanging(undefined);
     return (
         <Page title="Groups">
@@ -1931,13 +1935,24 @@ export function Groups({ data, reload }: View) {
                             </div>
                             <div>
                                 <h3>MCP Connections</h3>
-                                {group.connections.length
-                                    ? (
-                                        <div className="chips">
-                                            {group.connections.map(c => <span key={c.id}>{c.display_name}</span>)}
-                                        </div>
-                                    )
-                                    : <p className="fine">None. Grant access from an MCP Connection's Group access settings.</p>}
+                                {connections.map(c => (
+                                    <Toggle
+                                        key={c.id}
+                                        disabled={!canConnections}
+                                        checked={group.connections.some(x => x.id === c.id)}
+                                        label={c.display_name}
+                                        change={v =>
+                                            controlAct("set-group-access", {
+                                                id: c.id,
+                                                groupId: group.id,
+                                                granted: v
+                                            }).then(reload)}
+                                    />
+                                ))}
+                                {!connections.length && <p className="fine">No MCP Connections.</p>}
+                                {!canConnections && connections.length > 0 && (
+                                    <p className="fine">Changing these needs the Manage connections Capability.</p>
+                                )}
                             </div>
                         </div>
                     </section>

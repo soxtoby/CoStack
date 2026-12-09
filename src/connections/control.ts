@@ -195,6 +195,14 @@ async function connectionAction(
             )
         });
     }
+    if (action === "set-group-access") {
+        await service.setGroupAccess(
+            String(body.id),
+            String(body.groupId),
+            Boolean(body.granted)
+        );
+        return Response.json({ ok: true });
+    }
     if (action === "refresh-connection") {
         await service.refreshConnection(String(body.id), userId);
         return Response.json({ ok: true });

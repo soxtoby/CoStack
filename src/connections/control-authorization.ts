@@ -12,6 +12,7 @@ export function controlActionAccess(action: string): ControlAccess | undefined {
             "set-tool-policies",
             "clone-connection",
             "set-enabled",
+            "set-group-access",
             "delete-connection",
             "refresh-connection",
             "create-registry-source",

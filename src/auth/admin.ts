@@ -102,7 +102,7 @@ async function snapshot(request: Request) {
         );
     }
     const canManage = may(authorization, "manage_principals_groups");
-    const [organization, users, groups, access, services, providers] = await Promise.all([
+    const [organization, users, groups, access, services, providers, connections] = await Promise.all([
         pool.query("SELECT display_name FROM organizations LIMIT 1"),
         canManage
             ? pool.query(`SELECT p.id, p.display_name, p.disabled_at, u.email,
@@ -132,6 +132,9 @@ async function snapshot(request: Request) {
               "oidcConfig"::jsonb->>'clientId' AS client_id,
               "requireVerifiedEmail" AS require_verified_email FROM "ssoProvider"`
             )
+            : Promise.resolve({ rows: [] }),
+        canManage && may(authorization, "manage_connections")
+            ? pool.query("SELECT id,display_name FROM mcp_connections ORDER BY display_name")
             : Promise.resolve({ rows: [] })
     ]);
     return Response.json({
@@ -147,6 +150,7 @@ async function snapshot(request: Request) {
         access: access.rows,
         serviceAccounts: services.rows,
         providers: providers.rows,
+        connections: connections.rows,
         ssoRedirectUri: may(authorization, "manage_sso")
             ? ssoConfiguration.redirectUri(providers.rows[0]?.provider_id)
             : undefined,
