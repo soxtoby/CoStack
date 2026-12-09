@@ -241,6 +241,7 @@ type ControlData = {
     }>;
     auditRetentionDays: number;
     audit: Array<Record<string, string | number | null>>;
+    oauthRedirectUri?: string;
     detail?: {
         id: string;
         display_name: string;
@@ -969,6 +970,7 @@ function EditConnectionForm(p: {
 function OAuthClientForm(p: {
     connectionId: string;
     configuration?: OAuthClientSummary | undefined;
+    redirectUri?: string | undefined;
     done: () => void;
 }) {
     const [saved, setSaved] = useState(false);
@@ -1011,6 +1013,13 @@ function OAuthClientForm(p: {
                     Only needed when the server requires a pre-registered application. Otherwise CoStack identifies itself with its client metadata document or
                     registers automatically.
                 </p>
+                {p.redirectUri && (
+                    <CopyField
+                        label="Redirect URI"
+                        value={p.redirectUri}
+                        hint="Register this exact URI with the OAuth application."
+                    />
+                )}
                 <Field label="Client ID">
                     <input
                         name="clientId"
@@ -3038,6 +3047,7 @@ export function ConfigureConnectionPage({
                             key={d.id}
                             connectionId={d.id}
                             configuration={d.oauth_application}
+                            redirectUri={control.oauthRedirectUri}
                             done={reload}
                         />
                     </details>

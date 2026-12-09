@@ -6,6 +6,7 @@ import { databasePool } from "../database/pool";
 import { controlActionAccess, mayPerformControlAction } from "./control-authorization";
 import { connectionSnapshot } from "./control-snapshot";
 import { ConnectionManager, RevisionConflictError } from "./manager";
+import { upstreamOAuthCallbackUrl } from "./oauth";
 import { upstreamOAuthHandler } from "./oauth-handler";
 import { OFFICIAL_REGISTRY, RegistryClient } from "./registry";
 import { SecretVault } from "./secrets";
@@ -134,13 +135,15 @@ async function signedInPrincipalId(request: Request) {
 async function snapshot(request: Request, url: URL) {
     const actor = await principal(request);
     await ensureOfficialRegistrySource();
+    const applicationUrl = process.env.APPLICATION_URL;
     return connectionSnapshot(
         databasePool(),
         actor.authorization,
         url,
         auditRows,
         async id => (await manager()).oauth.configuration(id),
-        async id => (await manager()).accountSecretNames(id)
+        async id => (await manager()).accountSecretNames(id),
+        applicationUrl ? upstreamOAuthCallbackUrl(applicationUrl) : undefined
     );
 }
 

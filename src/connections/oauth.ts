@@ -11,6 +11,11 @@ import type { OAuthClientConfig, OAuthClientSummary } from "./types";
 
 const FLOW_LIFETIME_MS = 10 * 60 * 1000;
 
+/** Where upstream authorization servers send Users back, so a configured OAuth application must register it as a redirect URI. */
+export function upstreamOAuthCallbackUrl(applicationUrl: string) {
+    return new URL("/api/upstream-oauth/callback", applicationUrl).toString();
+}
+
 export class UpstreamOAuth {
     constructor(
         private readonly pool: Pool,
@@ -166,17 +171,17 @@ export class UpstreamOAuth {
     }
 
     private clientMetadataUrl() {
-        return this.applicationRoute("/api/upstream-oauth/client-metadata");
+        return new URL("/api/upstream-oauth/client-metadata", this.requiredApplicationUrl()).toString();
     }
 
     private callbackUrl() {
-        return this.applicationRoute("/api/upstream-oauth/callback");
+        return upstreamOAuthCallbackUrl(this.requiredApplicationUrl());
     }
 
-    private applicationRoute(path: string) {
+    private requiredApplicationUrl() {
         if (!this.applicationUrl)
             throw new Error("APPLICATION_URL is required for upstream OAuth");
-        return new URL(path, this.applicationUrl).toString();
+        return this.applicationUrl;
     }
 
     private async context(

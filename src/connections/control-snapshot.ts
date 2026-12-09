@@ -12,7 +12,8 @@ export async function connectionSnapshot(
     url: URL,
     auditRows: (pool: Pool, url: URL) => Promise<{ rows: Array<unknown>; }>,
     oauthConfiguration?: (id: string) => Promise<OAuthClientSummary | undefined>,
-    accountSecretNames?: (id: string) => Promise<Array<string>>
+    accountSecretNames?: (id: string) => Promise<Array<string>>,
+    oauthRedirectUri?: string
 ) {
     const canConnections = may(authorization, "manage_connections");
     const canAccounts = may(authorization, "manage_accounts");
@@ -87,6 +88,7 @@ export async function connectionSnapshot(
         registrySources: sources.rows,
         auditRetentionDays: settings.rows[0]?.audit_retention_days ?? 90,
         audit: audit.rows,
+        oauthRedirectUri: canConnections ? oauthRedirectUri : undefined,
         detail
     });
 }

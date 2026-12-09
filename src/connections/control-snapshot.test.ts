@@ -102,7 +102,9 @@ for (
                             scope: "read",
                             hasSecret: true
                         });
-                    }
+                    },
+                    undefined,
+                    "https://gateway.test/api/upstream-oauth/callback"
                 );
                 const data = await response.json();
                 const allowed = administrator || role == "connection manager";
@@ -111,6 +113,9 @@ for (
                     allowed
                         ? { clientId: "saved-client", scope: "read", hasSecret: true }
                         : undefined
+                );
+                expect(data.oauthRedirectUri).toBe(
+                    allowed ? "https://gateway.test/api/upstream-oauth/callback" : undefined
                 );
                 expect(JSON.stringify(data)).not.toContain("oauth_client_ciphertext");
             } finally {
