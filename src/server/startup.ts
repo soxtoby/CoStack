@@ -1,4 +1,4 @@
-import { healthResponse } from './health'
+import { healthResponse } from "./health";
 
 /**
  * Answers health checks while startup work is still running, so the platform
@@ -6,12 +6,13 @@ import { healthResponse } from './health'
  * startup rather than for the platform's next probe.
  */
 export function afterStartup(
-  startup: Promise<unknown>,
-  handle: (request: Request) => Response | Promise<Response>,
+    startup: Promise<unknown>,
+    handle: (request: Request) => Response | Promise<Response>
 ) {
-  return async (request: Request) => {
-    if (new URL(request.url).pathname === '/health') return healthResponse()
-    await startup
-    return handle(request)
-  }
+    return async (request: Request) => {
+        if (new URL(request.url).pathname === "/health")
+            return healthResponse();
+        await startup;
+        return handle(request);
+    };
 }

@@ -1,16 +1,15 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { createServerOnlyFn } from '@tanstack/react-start'
-import { upstreamOAuthRequestHandler as handleUpstreamOAuthRequest } from '../../../connections/control'
+import { createFileRoute } from "@tanstack/react-router";
+import { createServerOnlyFn } from "@tanstack/react-start";
+import { upstreamOAuthRequestHandler as handleUpstreamOAuthRequest } from "../../../connections/control";
 
 const upstreamOAuthRequestHandler = createServerOnlyFn(
-  handleUpstreamOAuthRequest,
-)
+    handleUpstreamOAuthRequest
+);
 
-export const Route = createFileRoute('/api/upstream-oauth/callback')({
-  server: {
-    handlers: {
-      GET: ({ request }: { request: Request }) =>
-        upstreamOAuthRequestHandler(request),
-    },
-  },
-})
+export const Route = createFileRoute("/api/upstream-oauth/callback")({
+    server: {
+        handlers: {
+            GET: ({ request }: { request: Request; }) => upstreamOAuthRequestHandler(request)
+        }
+    }
+});

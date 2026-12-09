@@ -33,12 +33,12 @@ The [protected-resource metadata](https://mcp.dev.azure.com/.well-known/oauth-pr
 
 ```json
 {
-  "resource": "https://mcp.dev.azure.com",
-  "authorization_servers": [
-    "https://login.microsoftonline.com/organizations/v2.0"
-  ],
-  "bearer_methods_supported": ["header"],
-  "scopes_supported": ["https://mcp.dev.azure.com/.default"]
+    "resource": "https://mcp.dev.azure.com",
+    "authorization_servers": [
+        "https://login.microsoftonline.com/organizations/v2.0"
+    ],
+    "bearer_methods_supported": ["header"],
+    "scopes_supported": ["https://mcp.dev.azure.com/.default"]
 }
 ```
 
@@ -46,16 +46,16 @@ The [Entra OIDC metadata](https://login.microsoftonline.com/organizations/v2.0/.
 
 ```json
 {
-  "authorization_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
-  "token_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
-  "issuer": "https://login.microsoftonline.com/{tenantid}/v2.0",
-  "token_endpoint_auth_methods_supported": [
-    "client_secret_post",
-    "private_key_jwt",
-    "client_secret_basic",
-    "self_signed_tls_client_auth"
-  ],
-  "scopes_supported": ["openid", "profile", "email", "offline_access"]
+    "authorization_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+    "token_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+    "issuer": "https://login.microsoftonline.com/{tenantid}/v2.0",
+    "token_endpoint_auth_methods_supported": [
+        "client_secret_post",
+        "private_key_jwt",
+        "client_secret_basic",
+        "self_signed_tls_client_auth"
+    ],
+    "scopes_supported": ["openid", "profile", "email", "offline_access"]
 }
 ```
 

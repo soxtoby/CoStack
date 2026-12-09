@@ -1,3 +1,3 @@
 export function healthResponse() {
-  return Response.json({ status: 'ok' })
+    return Response.json({ status: "ok" });
 }
