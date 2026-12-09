@@ -54,7 +54,6 @@ type Data = {
     access?: Array<{
         id: string;
         normalized_email: string;
-        claimed_at: string | null;
         revoked_at: string | null;
         group_ids: Array<string>;
     }>;
@@ -1696,8 +1695,7 @@ export function Overview({ data }: { data: Data; }) {
                     label="Service Accounts"
                 />
                 <Metric
-                    n={data.access?.filter(x => !x.claimed_at && !x.revoked_at).length
-                        ?? 0}
+                    n={data.access?.filter(x => !x.revoked_at).length ?? 0}
                     label="Awaiting sign-in"
                 />
             </div>
@@ -1774,20 +1772,14 @@ export function Users({ data, reload }: View) {
                         <article key={x.id}>
                             <div>
                                 <b>{x.normalized_email}</b>
-                                <small>
-                                    {x.claimed_at
-                                        ? "Claimed"
-                                        : x.revoked_at
-                                        ? "Revoked"
-                                        : "Pending"}
-                                </small>
+                                <small>{x.revoked_at ? "Revoked" : "Pending"}</small>
                             </div>
                             <Chips
                                 values={data.groups
                                     ?.filter(g => x.group_ids.includes(g.id))
                                     .map(g => g.display_name)}
                             />
-                            {!x.claimed_at && !x.revoked_at && (
+                            {!x.revoked_at && (
                                 <button
                                     className="danger"
                                     onClick={() => act("revoke-access", { id: x.id }).then(reload)}

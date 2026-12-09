@@ -113,9 +113,10 @@ async function snapshot(request: Request) {
             : Promise.resolve({ rows: [] }),
         visibleGroups(pool, authorization),
         canManage
-            ? pool.query(`SELECT p.id,p.normalized_email,p.claimed_at,p.revoked_at,
+            ? pool.query(`SELECT p.id,p.normalized_email,p.revoked_at,
           COALESCE(array_agg(pg.group_id) FILTER (WHERE pg.group_id IS NOT NULL), '{}') AS group_ids
           FROM pre_provisioned_access p LEFT JOIN pre_provisioned_access_groups pg ON pg.access_id=p.id
+          WHERE p.claimed_at IS NULL
           GROUP BY p.id ORDER BY p.created_at DESC`)
             : Promise.resolve({ rows: [] }),
         canManage
