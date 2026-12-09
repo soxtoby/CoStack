@@ -656,6 +656,18 @@ fieldset {
 .status.off i {
     background: var(--danger);
 }
+.status.warn {
+    color: var(--warn);
+}
+.status.warn i {
+    background: var(--warn);
+}
+.status.muted {
+    color: var(--text-muted);
+}
+.status.muted i {
+    background: var(--line-strong);
+}
 .empty {
     height: 100%;
     display: grid;
@@ -885,10 +897,22 @@ fieldset {
 .connection-list > article:last-child {
     border-bottom: 0;
 }
+.connection-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 140px;
+    align-items: center;
+}
+.connection-row:hover {
+    background: var(--bg-sunken);
+}
+.connection-list > article.expanded > .connection-row {
+    background: var(--surface-2);
+    box-shadow: inset 3px 0 var(--accent);
+}
 .connection-summary {
     width: 100%;
     display: grid;
-    grid-template-columns: 18px 32px minmax(180px, 1fr) auto minmax(90px, auto);
+    grid-template-columns: 18px 32px minmax(160px, 2fr) minmax(0, 3fr);
     align-items: center;
     gap: 14px;
     text-align: left;
@@ -897,12 +921,19 @@ fieldset {
     background: none;
     color: inherit;
 }
-.connection-summary:hover {
-    background: var(--bg-sunken);
+.connection-readiness {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
 }
-.connection-list > article.expanded > .connection-summary {
-    background: var(--surface-2);
-    box-shadow: inset 3px 0 var(--accent);
+.connection-readiness small {
+    color: var(--text-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.connection-action {
+    justify-self: end;
+    margin-right: 14px;
 }
 .connection-chevron {
     color: var(--text-muted);
@@ -933,11 +964,6 @@ fieldset {
     padding: 14px 16px 16px 46px;
     border-top: 1px solid var(--line);
     min-width: 0;
-}
-.account-count {
-    color: var(--text-muted);
-    font-size: 12px;
-    text-align: right;
 }
 .detail-head {
     display: flex;
@@ -1725,16 +1751,19 @@ fieldset {
     }
 }
 @media (max-width: 560px) {
+    .connection-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
     .connection-summary {
-        grid-template-columns: 18px 32px minmax(0, 1fr) auto;
+        grid-template-columns: 18px 32px minmax(0, 1fr);
         gap: 10px;
     }
-    .connection-summary .status {
+    .connection-readiness {
         grid-column: 3;
     }
-    .account-count {
-        grid-column: 4;
-        grid-row: 2;
+    .connection-action {
+        justify-self: start;
+        margin: 0 0 11px 84px;
     }
     .connection-detail {
         padding-left: 42px;

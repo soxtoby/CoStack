@@ -195,10 +195,11 @@ for (
                     .sort()
             ).toEqual([id, "shared"].sort());
             expect(
-                data.connections.find(
-                    (connection: { id: string; }) => connection.id === "connection"
-                ).account_count
-            ).toBe(2);
+                data.connections
+                    .find((connection: { id: string; }) => connection.id === "connection")
+                    .accounts.map((account: { id: string; }) => account.id)
+                    .sort()
+            ).toEqual([id, "shared"].sort());
         }
     });
 }
@@ -234,3 +235,63 @@ test("when an Account was rejected upstream, the snapshot reports why", async ()
         );
     }
 });
+
+test("connection list reports Ready only to Users with a usable Account once tools are discovered", async () => {
+    await pool.query(
+        "UPDATE mcp_accounts SET secret_ciphertext=$1, secret_nonce=$1, secret_format_version=1 WHERE id='other-user'",
+        [new Uint8Array([1])]
+    );
+    await pool.query(
+        "INSERT INTO connection_tools (connection_id, name, input_schema) VALUES ('connection', 'search', '{}')"
+    );
+    try {
+        const signedIn = await readinessFor("other-user");
+        const signedOut = await readinessFor("recovery-admin");
+
+        expect(signedIn).toBe("ready");
+        expect(signedOut).toBe("sign_in");
+    } finally {
+        await pool.query("DELETE FROM connection_tools WHERE connection_id='connection'");
+        await pool.query(
+            "UPDATE mcp_accounts SET secret_ciphertext=null, secret_nonce=null, secret_format_version=null"
+        );
+    }
+});
+
+test("connection list asks account managers, but not members, to re-authorize a rejected Shared Account", async () => {
+    await pool.query(
+        "UPDATE mcp_accounts SET secret_ciphertext=$1, secret_nonce=$1, secret_format_version=1, authorization_error='Refresh token expired', authorization_failed_at=now() WHERE id='shared'",
+        [new Uint8Array([1])]
+    );
+    await pool.query(
+        "INSERT INTO connection_tools (connection_id, name, input_schema) VALUES ('connection', 'search', '{}')"
+    );
+    try {
+        const accountManager = await readinessFor("recovery-admin", ["manage_accounts"]);
+        const member = await readinessFor("recovery-admin");
+
+        expect(accountManager).toBe("reauthorize");
+        expect(member).toBe("sign_in");
+    } finally {
+        await pool.query("DELETE FROM connection_tools WHERE connection_id='connection'");
+        await pool.query(
+            "UPDATE mcp_accounts SET secret_ciphertext=null, secret_nonce=null, secret_format_version=null, authorization_error=null, authorization_failed_at=null"
+        );
+    }
+});
+
+async function readinessFor(principalId: string, capabilities: Array<Capability> = []) {
+    const response = await connectionSnapshot(
+        pool,
+        {
+            id: principalId,
+            disabled: false,
+            administrator: false,
+            capabilities: new Set(capabilities)
+        },
+        new URL("http://localhost/api/control"),
+        () => Promise.resolve({ rows: [] })
+    );
+    const data = await response.json();
+    return data.connections.find((connection: { id: string; }) => connection.id == "connection").readiness;
+}

@@ -3,6 +3,7 @@ import { may } from "../auth/authorization";
 import type { PrincipalAuthorization } from "../auth/authorization";
 import { findBundledMcp } from "./bundled-mcps";
 import { evaluateToolPolicy, policyFromRow } from "./policy";
+import { connectionReadiness } from "./readiness";
 import type { OAuthClientSummary, TransportConfig } from "./types";
 
 export async function connectionSnapshot(
@@ -20,17 +21,25 @@ export async function connectionSnapshot(
         "SELECT id FROM organizations LIMIT 1"
     );
     const organizationId = organization.rows[0]?.id;
-    const [connections, sources, settings, audit] = await Promise.all([
+    const [connections, accounts, sources, settings, audit] = await Promise.all([
         pool.query(
-            `SELECT c.id,c.display_name,c.namespace,c.transport,c.transport_config,c.state,c.revision,
+            `SELECT * FROM (SELECT c.id,c.display_name,c.namespace,c.transport,c.transport_config,c.state,c.revision,
       c.registry_server_id,c.registry_version,h.healthy,h.error,h.checked_at,
-      (SELECT COUNT(*)::int FROM mcp_accounts a WHERE a.connection_id=c.id AND (a.kind='shared' OR a.owner_user_id=$2)) account_count,
-      COALESCE(array_agg(DISTINCT cg.group_id) FILTER (WHERE cg.group_id IS NOT NULL),'{}') group_ids
+      COALESCE(array_agg(DISTINCT cg.group_id) FILTER (WHERE cg.group_id IS NOT NULL),'{}') group_ids,
+      EXISTS (SELECT 1 FROM connection_groups access_cg JOIN group_memberships access_gm ON access_gm.group_id=access_cg.group_id
+        WHERE access_cg.connection_id=c.id AND access_gm.principal_id=$2) group_access,
+      EXISTS (SELECT 1 FROM mcp_accounts a WHERE a.connection_id=c.id) has_accounts,
+      EXISTS (SELECT 1 FROM connection_tools t WHERE t.connection_id=c.id) has_tools
       FROM mcp_connections c LEFT JOIN connection_groups cg ON cg.connection_id=c.id
       LEFT JOIN connection_health h ON h.connection_id=c.id
-      WHERE $1 OR EXISTS (SELECT 1 FROM connection_groups visible_cg JOIN group_memberships visible_gm ON visible_gm.group_id=visible_cg.group_id WHERE visible_cg.connection_id=c.id AND visible_gm.principal_id=$2)
-      GROUP BY c.id,h.healthy,h.error,h.checked_at ORDER BY c.display_name`,
+      GROUP BY c.id,h.healthy,h.error,h.checked_at) visible
+      WHERE $1 OR group_access ORDER BY display_name`,
             [canConnections || canAccounts, authorization.id]
+        ),
+        pool.query<ListedAccount & { connection_id: string; }>(
+            `SELECT connection_id,id,kind,display_name,secret_ciphertext IS NOT NULL has_secret,authorization_error
+      FROM mcp_accounts WHERE kind='shared' OR owner_user_id=$1 ORDER BY display_name`,
+            [authorization.id]
         ),
         canConnections
             ? pool.query(
@@ -66,19 +75,58 @@ export async function connectionSnapshot(
             )
         ).rows[0]?.approval_method,
         organizationId,
-        connections: connections.rows.map(
-            ({ transport_config, ...connection }) => ({
-                ...connection,
-                icon: findBundledMcp(
-                    scrubTransport(transport_config as TransportConfig)
-                )?.icon
-            })
+        connections: connections.rows.map(row =>
+            listedConnection(
+                row,
+                accounts.rows
+                    .filter(account => account.connection_id == row.id)
+                    .map(({ connection_id: _, ...account }) => account),
+                canAccounts
+            )
         ),
         registrySources: sources.rows,
         auditRetentionDays: settings.rows[0]?.audit_retention_days ?? 90,
         audit: audit.rows,
         detail
     });
+}
+
+/** The viewing User's Shared and own Personal Accounts, enough to say which work without opening the connection. */
+type ListedAccount = {
+    id: string;
+    kind: "shared" | "personal";
+    display_name: string;
+    has_secret: boolean;
+    authorization_error: string | null;
+};
+
+function listedConnection(
+    {
+        transport_config,
+        group_access,
+        has_accounts,
+        has_tools,
+        ...connection
+    }: Record<string, unknown>,
+    accounts: Array<ListedAccount>,
+    canAccounts: boolean
+) {
+    return {
+        ...connection,
+        icon: findBundledMcp(
+            scrubTransport(transport_config as TransportConfig)
+        )?.icon,
+        accounts,
+        readiness: connectionReadiness({
+            enabled: connection.state == "enabled",
+            groupAccess: Boolean(group_access),
+            hasAccounts: Boolean(has_accounts),
+            usableAccountCount: accounts.filter(account => account.has_secret && !account.authorization_error).length,
+            // Personal Accounts listed here are always the viewer's own.
+            reauthorizableAccountCount: accounts.filter(account => account.authorization_error && (account.kind == "personal" || canAccounts)).length,
+            hasTools: Boolean(has_tools)
+        })
+    };
 }
 
 async function connectionDetail(

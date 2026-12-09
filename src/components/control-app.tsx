@@ -8,6 +8,7 @@ import { bundledPrefill, findBundledMcp, isBundledRegistryEntry, resolveBundledT
 import type { BundledMcp } from "../connections/bundled-mcps";
 import { deriveNamespace } from "../connections/namespace";
 import { defaultToolPolicies, validateToolPolicy } from "../connections/policy";
+import type { ConnectionReadiness } from "../connections/readiness";
 import type { RegistryServer } from "../connections/registry";
 import { rankRegistryServers } from "../connections/registry-ranking";
 import { formatStdioCommandLine, parseStdioCommandLine } from "../connections/stdio";
@@ -221,9 +222,16 @@ type ControlData = {
         revision: number;
         healthy: boolean | null;
         error: string | null;
-        account_count: number;
         icon?: string;
         group_ids: Array<string>;
+        accounts: Array<{
+            id: string;
+            kind: "shared" | "personal";
+            display_name: string;
+            has_secret: boolean;
+            authorization_error: string | null;
+        }>;
+        readiness: ConnectionReadiness;
     }>;
     registrySources: Array<{
         id: string;
@@ -273,7 +281,7 @@ type ControlData = {
 
 export function Connections({ data }: { data: Data; }) {
     const [control, setControl] = useState<ControlData>();
-    const { connection: selected, reauthorize } = useSearch({
+    const { connection: selected, reauthorize, signIn } = useSearch({
         from: "/_app/connections"
     });
     const navigate = useNavigate({ from: "/connections" });
@@ -307,7 +315,9 @@ export function Connections({ data }: { data: Data; }) {
             title="MCP Connections"
             actions={
                 <>
-                    <span>{control.connections.length} configured</span>
+                    <span>
+                        {control.connections.filter(connection => connection.readiness == "ready").length} of {control.connections.length} ready
+                    </span>
                     {canConnections && (
                         <Link className="primary" to="/connections/new">
                             Add connection
@@ -328,6 +338,7 @@ export function Connections({ data }: { data: Data; }) {
                             <ConnectionSummary
                                 connection={connection}
                                 expanded={expanded}
+                                canConnections={Boolean(canConnections)}
                                 select={() => setSelected(connection.id)}
                             />
                             {expanded && control.detail?.id === connection.id && (
@@ -338,6 +349,7 @@ export function Connections({ data }: { data: Data; }) {
                                         canConnections={Boolean(canConnections)}
                                         canAccounts={Boolean(canAccounts)}
                                         reauthorize={reauthorize}
+                                        signIn={signIn}
                                         reload={() => load(control.detail!.id)}
                                     />
                                 </section>
@@ -393,34 +405,121 @@ export function ConnectionsEmptyState({ canAdd }: { canAdd: boolean; }) {
 }
 
 export function ConnectionSummary(p: {
-    connection: ControlData["connections"][number];
+    connection: ListedConnection;
     expanded: boolean;
+    canConnections: boolean;
     select: () => void;
 }) {
     const c = p.connection;
+    const status = readinessStatuses[c.readiness];
+    const guidance = readinessGuidance(c, p.canConnections);
     return (
-        <button
-            className="connection-summary"
-            aria-expanded={p.expanded}
-            onClick={p.select}
-        >
-            <span className="connection-chevron" aria-hidden="true">
-                <UiIcon name="chevronRight" />
-            </span>
-            <McpIcon src={c.icon} name={c.display_name} />
-            <span className="connection-identity">
-                <b>{c.display_name}</b>
-                <code>{c.namespace}__*</code>
-            </span>
-            <Status ok={c.state === "enabled"}>
-                {c.state === "enabled" ? "Enabled" : "Disabled"}
-            </Status>
-            <span className="account-count">
-                {c.account_count} {c.account_count === 1 ? "Account" : "Accounts"}
-            </span>
-        </button>
+        <div className="connection-row">
+            <button
+                className="connection-summary"
+                aria-expanded={p.expanded}
+                onClick={p.select}
+            >
+                <span className="connection-chevron" aria-hidden="true">
+                    <UiIcon name="chevronRight" />
+                </span>
+                <McpIcon src={c.icon} name={c.display_name} />
+                <span className="connection-identity">
+                    <b>{c.display_name}</b>
+                    <code>{c.namespace}__*</code>
+                </span>
+                <span className="connection-readiness">
+                    <span className={`status ${status.tone}`}>
+                        <i />
+                        {status.label}
+                    </span>
+                    <small>{guidance.text}</small>
+                </span>
+            </button>
+            {/* Expanded connections offer the same actions on their Accounts. */}
+            {guidance.action && !p.expanded && (
+                <Link
+                    className="primary connection-action"
+                    to="/connections"
+                    search={{ connection: c.id, ...guidance.action.search }}
+                >
+                    {guidance.action.label}
+                </Link>
+            )}
+        </div>
     );
 }
+
+type ListedConnection = ControlData["connections"][number];
+type ListedAccount = ListedConnection["accounts"][number];
+type ReadinessGuidance = {
+    text: string;
+    action?: { label: string; search: { signIn: true; } | { reauthorize: string; }; };
+};
+
+function readinessGuidance(c: ListedConnection, canConnections: boolean): ReadinessGuidance {
+    const usable = c.accounts.filter(account => account.has_secret && !account.authorization_error);
+    const ownAttention = c.accounts.find(account => account.kind == "personal" && (!account.has_secret || account.authorization_error));
+    switch (c.readiness) {
+        case "ready": {
+            const uses = usable.length ? `Uses ${accountList.format(usable.map(accountLabel))}` : "No sign-in needed";
+            const attention = ownAttention && accountAttention(ownAttention);
+            return attention
+                ? { text: `${uses}, but ${attention.clause}`, action: attention.action }
+                : { text: uses };
+        }
+        case "sign_in":
+            return ownAttention
+                ? attentionGuidance(ownAttention)
+                : { text: "Sign in so your agent can use it", action: { label: "Sign in", search: { signIn: true } } };
+        case "reauthorize":
+            return attentionGuidance(ownAttention ?? c.accounts.find(account => account.authorization_error)!);
+        case "no_tools":
+            return {
+                text: canConnections
+                    ? "No tools found yet. Refresh them under Configure → Tools."
+                    : "No tools found yet. Ask a connection manager to refresh them."
+            };
+        case "disabled":
+            return { text: canConnections ? "Turned off. Enable it under Configure." : "Turned off by an administrator" };
+        case "no_access":
+            return { text: "You aren't in a Group with access" };
+    }
+}
+
+const accountList = new Intl.ListFormat("en", { type: "conjunction" });
+
+function attentionGuidance(account: ListedAccount): ReadinessGuidance {
+    const { clause, action } = accountAttention(account);
+    return { text: clause[0]!.toUpperCase() + clause.slice(1), action };
+}
+
+function accountAttention(account: ListedAccount) {
+    return account.has_secret
+        ? {
+            clause: `${accountLabel(account)} needs re-authorization`,
+            action: { label: "Re-authorize", search: { reauthorize: account.id } }
+        }
+        : {
+            clause: `sign-in to ${accountLabel(account)} wasn't finished`,
+            action: { label: "Finish sign-in", search: { reauthorize: account.id } }
+        };
+}
+
+function accountLabel(account: ListedAccount) {
+    return account.kind == "personal"
+        ? `your Account “${account.display_name}”`
+        : `Shared Account “${account.display_name}”`;
+}
+
+const readinessStatuses: Record<ConnectionReadiness, { label: string; tone: "ok" | "warn" | "off" | "muted"; }> = {
+    ready: { label: "Ready", tone: "ok" },
+    sign_in: { label: "Needs sign-in", tone: "warn" },
+    reauthorize: { label: "Needs re-authorization", tone: "warn" },
+    no_tools: { label: "No tools found", tone: "off" },
+    disabled: { label: "Disabled", tone: "muted" },
+    no_access: { label: "No Group access", tone: "muted" }
+};
 
 export function ConnectionForm(p: {
     data: Data;
@@ -597,15 +696,17 @@ export function ConnectionDetail(p: {
     canAccounts: boolean;
     /** An Account to open for reconfiguration, from a link the gateway gave an agent. */
     reauthorize?: string | undefined;
+    /** Opens Add Account straight away, from a connection's Sign in action. */
+    signIn?: boolean | undefined;
     reload: () => void;
 }) {
     const d = p.detail!;
     const bundled = findBundledMcp(d.transport_config);
+    const canAddAccount = p.canAccounts || d.personal_account_eligible;
     const [credentials, setCredentials] = useState(
         d.accounts.find(account => account.id == p.reauthorize)?.id
     );
-    const [addingAccount, setAddingAccount] = useState(false);
-    const canAddAccount = p.canAccounts || d.personal_account_eligible;
+    const [addingAccount, setAddingAccount] = useState(Boolean(p.signIn) && canAddAccount);
     return (
         <>
             <header className="detail-head">
@@ -628,13 +729,7 @@ export function ConnectionDetail(p: {
                     )}
                 </div>
             </header>
-            {d.accounts.length === 0 && (
-                <p>
-                    No Accounts yet.
-                    {canAddAccount
-                        && " Choose Add Account to sign in to this connection."}
-                </p>
-            )}
+            {d.accounts.length == 0 && <p>No Accounts yet.</p>}
             <AccountAccessNotice
                 hasGroupAccess={(d.group_ids?.length ?? 0) > 0}
                 personalEligible={d.personal_account_eligible}

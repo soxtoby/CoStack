@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { bundledMcps, bundledPrefill } from "../connections/bundled-mcps";
-import { ConnectionForm, ConnectionsEmptyState, ConnectionSummary, DeleteConnectionForm, DeleteGroupForm } from "./control-app";
+import { ConnectionForm, ConnectionsEmptyState, DeleteConnectionForm, DeleteGroupForm } from "./control-app";
 
 test("delete confirmation spells out what is lost and what is kept", () => {
     const html = renderToStaticMarkup(
@@ -47,32 +47,6 @@ test("empty connections explain the available next step", () => {
     expect(
         renderToStaticMarkup(<ConnectionsEmptyState canAdd={false} />)
     ).toContain("Ask an administrator to add a connection.");
-});
-
-test("collapsed connection summary shows its visible Account count", () => {
-    const html = renderToStaticMarkup(
-        <ConnectionSummary
-            connection={{
-                id: "linear",
-                display_name: "Linear",
-                namespace: "linear",
-                transport: "streamable_http",
-                state: "enabled",
-                revision: 1,
-                healthy: true,
-                error: null,
-                account_count: 2,
-                icon: "/icons/linear.svg",
-                group_ids: []
-            }}
-            expanded={false}
-            select={() => {}}
-        />
-    );
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("2 Accounts");
-    expect(html).toContain("linear__*");
-    expect(html).toContain('<img src="/icons/linear.svg"');
 });
 
 test("Teams review provides a required tenant ID input before saving", () => {

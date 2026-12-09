@@ -9,6 +9,7 @@ export const Route = createFileRoute("/_app/connections")({
         connection?: string;
         oauth?: "connected";
         reauthorize?: string;
+        signIn?: true;
     } => ({
         ...(typeof search.connection === "string"
             ? { connection: search.connection }
@@ -16,7 +17,8 @@ export const Route = createFileRoute("/_app/connections")({
         ...(search.oauth === "connected" ? { oauth: "connected" as const } : {}),
         ...(typeof search.reauthorize === "string"
             ? { reauthorize: search.reauthorize }
-            : {})
+            : {}),
+        ...(search.signIn === true ? { signIn: true as const } : {})
     })
 });
 

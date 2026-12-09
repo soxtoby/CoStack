@@ -1,9 +1,8 @@
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { expect, test } from "bun:test";
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { bundledMcps } from "../connections/bundled-mcps";
 import { AccountForm, ConnectionDetail } from "./control-app";
+import { render } from "./render-with-router";
 
 test("ConnectionDetail for a connection manager on a connection without Group access hides Add Account and explains why", async () => {
     const result = await render(
@@ -75,6 +74,20 @@ test("ConnectionDetail with an Account to re-authorize that is not listed opens 
     );
 
     expect(result).not.toContain("<dialog");
+});
+
+test("ConnectionDetail asked to sign in opens Add Account", async () => {
+    const result = await render(
+        <ConnectionDetail
+            detail={detail({ group_ids: ["ops"], personal_account_eligible: true })}
+            canConnections={false}
+            canAccounts={false}
+            signIn={true}
+            reload={() => {}}
+        />
+    );
+
+    expect(result).toContain("<h2>Add account</h2>");
 });
 
 test("AccountForm for an account manager outside the assigned Groups starts on Shared", () => {
@@ -156,15 +169,6 @@ test("AccountForm for saved OAuth credentials reopens with OAuth sign-in", () =>
     expect(result).toContain("Sign in with OAuth");
     expect(result).not.toContain('name="secrets"');
 });
-
-async function render(node: ReactNode) {
-    const router = createRouter({
-        routeTree: createRootRoute({ component: () => node }),
-        history: createMemoryHistory()
-    });
-    await router.load();
-    return renderToStaticMarkup(<RouterProvider router={router} />);
-}
 
 function detail(
     access: Pick<
