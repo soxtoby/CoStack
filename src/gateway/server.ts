@@ -30,9 +30,10 @@ export function createGatewayServer(
                     : "The gateway requests approval when required.")
         }
     );
-    server.setRequestHandler("tools/list", async () => ({
-        tools: directTools(await service.accessibleTools(principal)).map(tool => tool.definition)
-    }));
+    server.setRequestHandler("tools/list", async () => {
+        await service.refreshStaleTools(principal);
+        return { tools: directTools(await service.accessibleTools(principal)).map(tool => tool.definition) };
+    });
     server.setRequestHandler("tools/call", async (request, ctx) => {
         try {
             return await callTool(service, principal, request.params, ctx, clientId);

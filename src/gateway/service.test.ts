@@ -31,7 +31,8 @@ const connections = {
     callAccountTool: (...args: Array<unknown>) => {
         calls.push(args);
         return Promise.resolve({ content: [{ type: "text", text: "done" }] });
-    }
+    },
+    refreshStale: () => Promise.resolve()
 };
 const applicationUrl = new URL("https://gateway.test");
 const service = new GatewayService(pool, connections as never, applicationUrl);

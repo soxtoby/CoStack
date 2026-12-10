@@ -5,6 +5,7 @@ import type { GatewayService } from "./service";
 
 test("advertises no CoStack tools when no connection tools are accessible", async () => {
     const service = {
+        refreshStaleTools: () => Promise.resolve(),
         accessibleTools: () => Promise.resolve([])
     } as unknown as GatewayService;
     const server = createGatewayServer(service, {

@@ -22,10 +22,6 @@ function manager() {
     return managerPromise;
 }
 
-export async function refreshDueConnections() {
-    await (await manager()).refreshDue();
-}
-
 export async function closeConnectionControl() {
     if (!managerPromise)
         return;

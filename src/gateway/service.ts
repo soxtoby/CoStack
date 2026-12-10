@@ -23,7 +23,9 @@ export class GatewayService {
     constructor(
         private pool: Pool,
         private connections: ConnectionManager,
-        private applicationUrl: URL
+        private applicationUrl: URL,
+        /** Slower servers' new tools appear in a later list rather than holding up this one. */
+        private toolRefreshWaitMs = 3_000
     ) {}
 
     close() {
@@ -53,6 +55,30 @@ export class GatewayService {
             displayName: row.display_name as string,
             ...(row.approval_method ? { approvalMethod: row.approval_method } : {})
         };
+    }
+
+    /** Rediscovers the principal's outdated tools before they are listed. */
+    async refreshStaleTools(principal: GatewayPrincipal) {
+        await this.connections.refreshStale(
+            await this.accessibleConnectionIds(principal),
+            principal.kind == "user" ? principal.id : undefined,
+            this.toolRefreshWaitMs
+        );
+    }
+
+    /** Matches accessibleTools, but includes connections with no tools yet. */
+    private async accessibleConnectionIds(principal: GatewayPrincipal) {
+        const result = await this.pool.query(
+            `SELECT DISTINCT c.id FROM mcp_connections c
+       JOIN connection_groups cg ON cg.connection_id=c.id
+       JOIN group_memberships gm ON gm.group_id=cg.group_id AND gm.principal_id=$1
+       WHERE c.organization_id=$2 AND c.state='enabled'
+         AND (EXISTS (SELECT 1 FROM mcp_accounts a WHERE a.connection_id=c.id
+                AND (a.kind='shared' OR (a.kind='personal' AND a.owner_user_id=$1)))
+           OR NOT EXISTS (SELECT 1 FROM mcp_accounts any_account WHERE any_account.connection_id=c.id))`,
+            [principal.id, principal.organizationId]
+        );
+        return result.rows.map(row => row.id as string);
     }
 
     async accessibleTools(

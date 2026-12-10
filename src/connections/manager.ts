@@ -1,5 +1,6 @@
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 import { asError, logger } from "../server/logging";
 import { recordAuthorizationFailure, UpstreamAuthorizationRequiredError } from "./authorization-failure";
@@ -17,6 +18,9 @@ type Connect = (
     secrets: Record<string, string>,
     authProvider?: OAuthClientProvider
 ) => Promise<UpstreamClient>;
+
+/** Listing a connection's tools rediscovers them first once they were last checked this long ago. */
+const maxToolAgeMinutes = 60;
 
 export class RevisionConflictError extends Error {}
 
@@ -53,6 +57,7 @@ export class ConnectionManager {
         return { revision: revision + 1 };
     }
     private readonly clients = new Map<string, Promise<UpstreamClient>>();
+    private readonly refreshes = new Map<string, Promise<void>>();
     readonly oauth: UpstreamOAuth;
 
     constructor(
@@ -272,6 +277,8 @@ export class ConnectionManager {
                 input.variables ?? {}
             ]
         );
+        if (envelope)
+            await this.refreshAfterAccountChange(input.connectionId, input.ownerUserId);
         return {
             id,
             connectionId: input.connectionId,
@@ -309,6 +316,21 @@ export class ConnectionManager {
         );
     }
 
+    /**
+     * Rediscovers tools for those of the given connections last checked over an hour ago, waiting at most maxWaitMs.
+     * Claiming a connection marks it checked, so other requests and replicas leave it alone while it refreshes;
+     * requests to this replica wait for the same refresh instead.
+     */
+    async refreshStale(connectionIds: Array<string>, userId: string | undefined, maxWaitMs: number) {
+        const claimed = await this.claimStale(connectionIds);
+        claimed.forEach(connection => this.startRefresh(connection.id, connection.config, userId));
+
+        await Promise.race([
+            Promise.all(connectionIds.flatMap(id => this.refreshes.get(id) ?? [])),
+            delay(maxWaitMs, undefined, { ref: false })
+        ]);
+    }
+
     async configureOAuth(
         connectionId: string,
         config: OAuthClientConfig | undefined
@@ -332,6 +354,7 @@ export class ConnectionManager {
     ) {
         const completed = await this.oauth.finish(state, code, principalId);
         await this.restartConnection(completed.connectionId);
+        await this.refreshAfterAccountChange(completed.connectionId, principalId);
         return completed;
     }
 
@@ -361,7 +384,7 @@ export class ConnectionManager {
             `UPDATE mcp_accounts SET secret_ciphertext=$1, secret_nonce=$2,
        secret_format_version=$3, variables=COALESCE($5, variables), updated_at=now(),
        authorization_error=NULL, authorization_failed_at=NULL
-       WHERE id=$4 RETURNING connection_id`,
+       WHERE id=$4 RETURNING connection_id, owner_user_id`,
             [
                 envelope.ciphertext,
                 envelope.nonce,
@@ -374,6 +397,7 @@ export class ConnectionManager {
         if (!row)
             throw new Error("Account not found");
         await this.restartConnection(row.connection_id as string);
+        await this.refreshAfterAccountChange(row.connection_id as string, row.owner_user_id ?? undefined);
     }
 
     async clearAccountSecrets(id: string) {
@@ -443,19 +467,6 @@ export class ConnectionManager {
             asError(error),
             "Tool {Tool} on Connection {ConnectionId} failed for Account {AccountId}",
             { Tool: toolName, ConnectionId: connectionId, AccountId: accountId }
-        );
-    }
-
-    async refreshDue(now = new Date()) {
-        const result = await this.pool.query(
-            `SELECT id, transport_config FROM mcp_connections c
-       LEFT JOIN connection_health h ON h.connection_id=c.id
-       WHERE c.state='enabled' AND
-         (h.checked_at IS NULL OR h.checked_at < $1::timestamptz - interval '6 hours')`,
-            [now]
-        );
-        await Promise.allSettled(
-            result.rows.map(row => this.refresh(row.id as string, row.transport_config as TransportConfig))
         );
     }
 
@@ -576,10 +587,50 @@ export class ConnectionManager {
         );
     }
 
+    /** Claims each connection whose tools are stale, recording one never checked as unhealthy until its refresh finishes. */
+    private async claimStale(connectionIds: Array<string>) {
+        const result = await this.pool.query(
+            `WITH stale AS (
+         SELECT c.id FROM mcp_connections c LEFT JOIN connection_health h ON h.connection_id=c.id
+         WHERE c.id=ANY($1) AND (h.checked_at IS NULL OR h.checked_at < now() - make_interval(mins => $2)))
+       , claimed AS (
+         INSERT INTO connection_health (connection_id, healthy) SELECT id, false FROM stale
+         ON CONFLICT (connection_id) DO UPDATE SET checked_at=now()
+         WHERE connection_health.checked_at < now() - make_interval(mins => $2)
+         RETURNING connection_id)
+       SELECT c.id, c.transport_config FROM claimed JOIN mcp_connections c ON c.id=claimed.connection_id`,
+            [connectionIds, maxToolAgeMinutes]
+        );
+        return result.rows.map(row => ({ id: row.id as string, config: row.transport_config as TransportConfig }));
+    }
+
+    private startRefresh(id: string, config: TransportConfig, userId: string | undefined) {
+        // A failed refresh is recorded as the connection's health.
+        const refresh = this.refresh(id, config, userId)
+            .catch(() => undefined)
+            .finally(() => this.refreshes.delete(id));
+        this.refreshes.set(id, refresh);
+    }
+
+    /** New credentials may reveal tools, but failing to discover them does not undo the Account change. */
+    private async refreshAfterAccountChange(connectionId: string, userId: string | undefined) {
+        const result = await this.pool.query(
+            "SELECT transport_config FROM mcp_connections WHERE id=$1 AND state='enabled'",
+            [connectionId]
+        );
+        const row = result.rows[0];
+        if (row) {
+            // A failed refresh is recorded as the connection's health.
+            await this.refresh(connectionId, row.transport_config as TransportConfig, userId).catch(() => undefined);
+        }
+    }
+
     private async refresh(id: string, config: TransportConfig, userId?: string) {
         try {
             const { tools } = await this.discover(id, config, userId);
             await this.transaction(async database => {
+                // Refreshes and edits replace the same tools, so they take turns.
+                await database.query("SELECT 1 FROM mcp_connections WHERE id=$1 FOR NO KEY UPDATE", [id]);
                 await database.query(
                     "DELETE FROM connection_tools WHERE connection_id=$1",
                     [id]

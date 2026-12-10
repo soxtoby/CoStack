@@ -4,7 +4,7 @@ import serverEntry from "./dist/server/server.js";
 import { adminHandler } from "./src/auth/admin";
 import { authHandler } from "./src/auth/auth";
 import { setupHandler } from "./src/auth/setup";
-import { closeConnectionControl, controlHandler, ensureOfficialRegistrySource, refreshDueConnections, upstreamOAuthRequestHandler } from "./src/connections/control";
+import { closeConnectionControl, controlHandler, ensureOfficialRegistrySource, upstreamOAuthRequestHandler } from "./src/connections/control";
 import { migrate } from "./src/database/migrate";
 import { closeDatabasePool, databasePool } from "./src/database/pool";
 import { pruneAudit } from "./src/gateway/audit";
@@ -83,13 +83,9 @@ if (import.meta.main) {
         .info("CoStack listening on {Url}", { Url: server.url.toString() });
     await startup;
     logger.with(elapsed()).info("CoStack ready");
-    await refreshDueConnections();
-    const refreshTimer = setInterval(
+    const maintenanceTimer = setInterval(
         () =>
-            void Promise.all([
-                refreshDueConnections(),
-                pruneAudit(databasePool())
-            ]).catch((error: unknown) =>
+            void pruneAudit(databasePool()).catch((error: unknown) =>
                 logger.error(
                     new Error("Background maintenance failed", { cause: error }),
                     "Background maintenance failed"
@@ -102,7 +98,7 @@ if (import.meta.main) {
         if (stopping)
             return;
         stopping = true;
-        clearInterval(refreshTimer);
+        clearInterval(maintenanceTimer);
         logger.info("CoStack shutting down");
         try {
             await server.stop(false);

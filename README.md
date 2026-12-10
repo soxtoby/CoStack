@@ -23,7 +23,7 @@ Open `/api/setup/bootstrap` with the bootstrap token to create the first Adminis
 
 ## Production
 
-Set `APPLICATION_URL` to the public HTTPS origin and provide `DATABASE_URL`, `BETTER_AUTH_SECRET`, `ACCOUNT_SECRET_KEY`, `BOOTSTRAP_TOKEN`, and `RECOVERY_TOKEN`. `DATABASE_URL` must target PostgreSQL. Startup applies committed migrations under an advisory lock and seeds the official MCP Registry after an organization exists. The server listens before that work finishes: `/health` answers at once and other requests wait for it. Enabled Connections refresh on startup and every six hours.
+Set `APPLICATION_URL` to the public HTTPS origin and provide `DATABASE_URL`, `BETTER_AUTH_SECRET`, `ACCOUNT_SECRET_KEY`, `BOOTSTRAP_TOKEN`, and `RECOVERY_TOKEN`. `DATABASE_URL` must target PostgreSQL. Startup applies committed migrations under an advisory lock and seeds the official MCP Registry after an organization exists. The server listens before that work finishes: `/health` answers at once and other requests wait for it. Listing tools through the gateway first rediscovers any Connection the caller can use whose tools were last checked over an hour ago, waiting up to three seconds before listing the tools it already has. Adding or changing an Account's credentials also rediscovers its Connection's tools.
 
 ```sh
 docker build -t costack .

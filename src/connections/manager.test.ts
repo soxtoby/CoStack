@@ -661,7 +661,7 @@ describe("ConnectionManager", () => {
         await authenticated.close();
     });
 
-    test("personal Account calls survive an unauthenticated background refresh", async () => {
+    test("personal Account calls survive an unauthenticated refresh", async () => {
         const authenticated = new ConnectionManager(
             pool,
             vault,
@@ -691,11 +691,7 @@ describe("ConnectionManager", () => {
                 "INSERT INTO group_memberships(group_id,principal_id) VALUES ('group','one') ON CONFLICT DO NOTHING"
             );
             await authenticated.refreshConnection(created.id, "one");
-            await pool.query(
-                "UPDATE connection_health SET checked_at=now() - interval '7 hours' WHERE connection_id=$1",
-                [created.id]
-            );
-            await authenticated.refreshDue();
+            await expect(authenticated.refreshConnection(created.id)).rejects.toThrow("authentication required");
             const health = await pool.query(
                 "SELECT healthy,error FROM connection_health WHERE connection_id=$1",
                 [created.id]
@@ -767,6 +763,36 @@ describe("ConnectionManager", () => {
         await authenticated.refreshConnection(created.id, "one");
         expect(attempts).toEqual(["personal"]);
         await authenticated.close();
+    });
+
+    test("addAccount, when the Account has credentials, discovers the tools they reveal", async () => {
+        const sut = new ConnectionManager(pool, vault, (_config, secrets) =>
+            secrets.Authorization
+                ? Promise.resolve(fake)
+                : Promise.reject(new Error("authentication required")));
+        const created = await sut.create({
+            organizationId: "org",
+            displayName: "Needs an Account",
+            transport: { kind: "streamable_http", url: "https://mcp.example.test" },
+            groupIds: ["group"],
+            policies: [{ pattern: "*", effect: "allow" }],
+            state: "enabled"
+        });
+        try {
+            await sut.addAccount({
+                connectionId: created.id,
+                kind: "shared",
+                displayName: "Team",
+                secrets: { Authorization: "secret" }
+            });
+
+            expect(
+                (await pool.query("SELECT name FROM connection_tools WHERE connection_id=$1", [created.id])).rows
+            ).toEqual([{ name: "read_issue" }]);
+        } finally {
+            await sut.close();
+            await pool.query("DELETE FROM mcp_connections WHERE id=$1", [created.id]);
+        }
     });
 
     test("when the upstream rejects an Account, records why", async () => {
